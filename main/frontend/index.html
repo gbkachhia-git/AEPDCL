@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b1220" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>DISCOM Grid Intelligence Platform</title>
+    <script>
+      // Apply the persisted theme before first paint (avoids a flash). Wrapped: storage may be unavailable.
+      try {
+        var s = JSON.parse(localStorage.getItem('discom.ui') || '{}');
+        var mode = s && s.state && s.state.mode;
+        if (!mode) mode = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', mode);
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

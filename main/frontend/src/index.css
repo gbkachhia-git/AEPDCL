@@ -1,0 +1,46 @@
+/* Tailwind: utilities only. Preflight is disabled (tailwind.config.js) — MUI CssBaseline owns the reset. */
+@tailwind utilities;
+
+:root {
+  --status-normal: #2e9e5b;
+  --status-warning: #e6c229;
+  --status-high: #f08a24;
+  --status-critical: #d64545;
+  --status-nocomms: #8b95a1;
+  --status-deenergised: #4b5563;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leaflet container: never let the map collapse to 0 height inside flex layouts */
+.leaflet-container {
+  min-height: 240px;
+  font-family: inherit;
+}
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 2px solid var(--status-normal);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

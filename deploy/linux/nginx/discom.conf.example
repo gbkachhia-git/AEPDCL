@@ -1,0 +1,78 @@
+# Host nginx (TLS terminator) in front of the two UIs. Copy to /etc/nginx/sites-available/discom.conf (Debian/Ubuntu) or
+# /etc/nginx/conf.d/discom.conf (RHEL), replace the two host names, obtain certificates, then `nginx -t && systemctl reload nginx`.
+#
+#   sudo certbot certonly --webroot -w /var/www/certbot -d discom.example.com -d sim.discom.example.com
+#
+# The containers listen on loopback only (APP_BIND=127.0.0.1): 3000 = main UI, 3001 = simulator UI. Each UI container's own
+# nginx already serves the SPA and proxies /api and /ws to its backend, so this file only needs to forward everything.
+# Postgres, MQTT and Redis are NOT exposed (INFRA_BIND=127.0.0.1) — do not add a proxy for them.
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# --- http -> https (and the ACME challenge) ---
+server {
+    listen 80;
+    server_name discom.example.com sim.discom.example.com;
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+# --- main platform ---
+server {
+    listen 443 ssl http2;
+    server_name discom.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/discom.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/discom.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_timeout 1d;
+    ssl_session_cache shared:SSL:10m;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Content-Type-Options nosniff always;
+
+    client_max_body_size 50m;                 # knowledge-base / chat document uploads, CSV imports
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade           $http_upgrade;       # /ws/live WebSocket
+        proxy_set_header Connection        $connection_upgrade;
+        proxy_read_timeout  3600s;                               # long-lived WebSockets and agent runs
+        proxy_send_timeout  3600s;
+        proxy_buffering off;                                     # streaming answers (Copilot) must not be buffered
+    }
+}
+
+# --- simulator portal (a demo/test tool: restrict it — see the allow/deny and basic-auth options) ---
+server {
+    listen 443 ssl http2;
+    server_name sim.discom.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/discom.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/discom.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    # allow 203.0.113.0/24;                  # your office/VPN range
+    # deny  all;
+    # auth_basic "Simulator"; auth_basic_user_file /etc/nginx/discom.htpasswd;   # htpasswd -c /etc/nginx/discom.htpasswd admin
+
+    location / {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $connection_upgrade;
+        proxy_read_timeout 3600s;
+    }
+}

@@ -1,0 +1,1 @@
+# SUPERSEDED — dependencies are merged and pinned in requirements.txt (see that file). Kept only so older status notes still resolve.

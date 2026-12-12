@@ -1,0 +1,2 @@
+# Shim: the merged, pinned install set now lives in requirements.txt (also what the Docker image installs).
+-r requirements.txt

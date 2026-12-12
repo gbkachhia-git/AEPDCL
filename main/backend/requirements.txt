@@ -1,0 +1,43 @@
+# Main platform backend — SINGLE merged, pinned install set (Python 3.12).
+# Direct dependencies are pinned to the exact versions of a clean install that the full test-suites were run against
+# (see docs/status/INTEGRATION-PHASE.md); transitive dependencies are resolved by pip.
+# Docker installs exactly this file. `requirements-all.txt` is a one-line shim kept for the streams' tooling.
+#
+# pandapower 3.5.6 declares pandas~=2.3, so pandas 3.x must NOT be installed.
+
+# --- web / platform core -------------------------------------------------------------------------------------------
+fastapi==0.162.4
+uvicorn[standard]==0.54.0
+starlette==1.10.0
+websockets==17.4
+sqlalchemy==2.1.8
+psycopg[binary]==3.3.8
+pydantic==2.14.3
+pydantic-settings==2.16.2
+alembic==1.20.1
+argon2-cffi==25.1.0
+pyjwt==2.15.1
+python-multipart==0.0.33
+orjson==3.13.0
+httpx==0.28.1
+requests==2.34.2
+paho-mqtt==2.2.0              # MQTT ingestion + outbound (callback API VERSION2)
+
+# --- engines: load flow / faults / what-if / analytics / SLD / reports ---------------------------------------------
+pandapower==3.5.6
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.18.1
+networkx==3.7
+scikit-learn==1.9.1
+reportlab==5.1.0
+matplotlib==3.11.2
+openpyxl==3.1.5
+pypdf==7.0.1                  # report tests + knowledge-base PDF ingestion
+
+# --- AI: Text-to-SQL validation, knowledge-base document ingestion -------------------------------------------------
+sqlglot==30.31.0
+python-docx==1.2.0
+
+# --- tests ---------------------------------------------------------------------------------------------------------
+pytest==9.2.0

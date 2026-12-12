@@ -1,0 +1,197 @@
+# DISCOM Grid Intelligence Platform + Grid Simulator — one-command stack
+#
+#   cp .env.example .env        # optional: every value has a working default
+#   docker compose up -d --build
+#
+#   Main app           http://localhost:3000   (API http://localhost:8000/docs)
+#   Simulator portal   http://localhost:3001   (API http://localhost:8001/docs)
+#
+# The same file is used three ways (see docs/JENKINS_DEPLOYMENT.md):
+#   * local / demo        : `docker compose up -d --build`
+#   * Jenkins CI smoke    : `docker compose -p discom-ci-<n> --env-file deploy/ci/ci.env up -d --wait` (other ports, 1-day history)
+#   * Linux server (prod) : images come from `IMAGE_PREFIX/IMAGE_TAG` (registry) or are built on the server;
+#                           host ports are bound to 127.0.0.1 (APP_BIND / INFRA_BIND) behind a TLS reverse proxy.
+#
+# STATUS: authored on a Windows machine WITHOUT Docker — validated statically only (not built or run there).
+# See docs/VERIFICATION_STATUS.md. The same applications were run natively against the equivalent services via
+# scripts/devstack.py (Postgres 16 + MQTT broker).
+name: discom
+
+x-restart: &restart
+  restart: unless-stopped
+
+services:
+  # ---------------------------------------------------------------- infrastructure
+  postgres:
+    <<: *restart
+    image: timescale/timescaledb-ha:pg16          # PostgreSQL 16 + PostGIS + TimescaleDB (apps degrade gracefully without them)
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      MAIN_DB_NAME: ${MAIN_DB_NAME:-discom_main}
+      SIM_DB_NAME: ${SIM_DB_NAME:-discom_sim}
+      MAIN_DB_RO_USER: ${MAIN_DB_RO_USER:-discom_ro}
+      MAIN_DB_RO_PASSWORD: ${MAIN_DB_RO_PASSWORD:-discom_ro_change_me}
+    volumes:
+      - pgdata:/home/postgres/pgdata
+      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "${INFRA_BIND:-0.0.0.0}:${POSTGRES_HOST_PORT:-5433}:5432"   # 5433 on the host so it never clashes with a local PostgreSQL
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  mosquitto:
+    <<: *restart
+    image: eclipse-mosquitto:2
+    environment:
+      MQTT_USERNAME: ${MQTT_USERNAME:-discom}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-discom_mqtt_change_me}
+    # password file is generated at start from the two variables above (nothing secret is committed)
+    # (the broker drops privileges to the `mosquitto` user, so the file must be owned by it or it cannot be read)
+    command:
+      - sh
+      - -c
+      - 'mosquitto_passwd -c -b /mosquitto/passwd "$$MQTT_USERNAME" "$$MQTT_PASSWORD" && chown mosquitto:mosquitto /mosquitto/passwd && chmod 0700 /mosquitto/passwd && exec mosquitto -c /mosquitto/config/mosquitto.conf'
+    volumes:
+      - ./deploy/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+    ports:
+      - "${INFRA_BIND:-0.0.0.0}:${MQTT_HOST_PORT:-1883}:1883"
+      - "${INFRA_BIND:-0.0.0.0}:${MQTT_WS_HOST_PORT:-9001}:9001"
+    healthcheck:
+      # real authenticated publish with QoS 1 (waits for the PUBACK) — proves the listener, the password file and the ACL path
+      test: ["CMD-SHELL", "timeout 5 mosquitto_pub -h 127.0.0.1 -u \"$$MQTT_USERNAME\" -P \"$$MQTT_PASSWORD\" -t discom/_health -m ok -q 1 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:                                           # optional — the apps fall back to in-process caches; enable with `--profile redis`
+    <<: *restart
+    image: redis:7-alpine
+    profiles: ["redis"]
+    ports:
+      - "${INFRA_BIND:-0.0.0.0}:${REDIS_HOST_PORT:-6379}:6379"
+
+  # ---------------------------------------------------------------- simulator (independent application)
+  simulator-backend:
+    <<: *restart
+    build: ./simulator/backend
+    image: ${IMAGE_PREFIX:-discom}/simulator-backend:${IMAGE_TAG:-latest}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+    environment:
+      SIM_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${SIM_DB_NAME:-discom_sim}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: ${MQTT_USERNAME:-discom}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-discom_mqtt_change_me}
+      SIM_MQTT_ENABLED: "true"
+      SIM_API_KEY: ${SIM_API_KEY:-sim-demo-key-change-me}
+      SIM_JWT_SECRET: ${SIM_JWT_SECRET:-change-me-sim-jwt-secret-please-make-it-long}
+      SIM_SEED_PASSWORD: ${SIM_SEED_PASSWORD:-Sim@12345}   # password of simadmin/simoperator/simviewer (CHANGE on any server)
+      SIM_AUTOSTART: ${SIM_AUTOSTART:-true}
+      SIM_SEED_ON_START: "true"
+      SIM_SEED_HISTORY_DAYS: ${SIM_SEED_HISTORY_DAYS:-14}
+      SIM_SEED: ${SIM_SEED:-20261111}
+      SIM_CORS_ORIGINS: ${SIM_CORS_ORIGINS:-*}
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${SIM_API_PORT:-8001}:8001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8001/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 180s                            # first start generates the network + history
+
+  simulator-frontend:
+    <<: *restart
+    build:
+      context: ./simulator/frontend
+      args:
+        VITE_TILE_URL: ${VITE_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+    image: ${IMAGE_PREFIX:-discom}/simulator-frontend:${IMAGE_TAG:-latest}
+    depends_on:
+      - simulator-backend
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${SIM_UI_PORT:-3001}:3001"
+
+  # ---------------------------------------------------------------- main platform
+  main-backend:
+    <<: *restart
+    build: ./main/backend
+    image: ${IMAGE_PREFIX:-discom}/main-backend:${IMAGE_TAG:-latest}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_healthy
+      simulator-backend:
+        condition: service_healthy
+    environment:
+      ENV: ${ENV:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${MAIN_DB_NAME:-discom_main}
+      JWT_SECRET: ${JWT_SECRET:-change-me-main-jwt-secret-at-least-32-bytes-long}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      AUTO_CREATE_SCHEMA: "false"                   # schema is created by `alembic upgrade head` (run by the image CMD)
+      SEED_ON_START: "true"
+      SEED_DEFAULT_PASSWORD: ${SEED_DEFAULT_PASSWORD:-Demo@12345}
+      # Integration Hub defaults (editable afterwards in Admin -> Configuration / Integration)
+      SIM_BASE_URL: http://simulator-backend:8001/api/v1
+      SIM_API_KEY: ${SIM_API_KEY:-sim-demo-key-change-me}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: "1883"
+      MQTT_USERNAME: ${MQTT_USERNAME:-discom}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-discom_mqtt_change_me}
+      INTEG_AUTOSTART: ${INTEG_AUTOSTART:-true}
+      INTEG_AUTOSYNC: ${INTEG_AUTOSYNC:-true}
+      INTEG_BACKFILL: ${INTEG_BACKFILL:-true}       # CI sets false: the 14-day backfill takes ~15 min
+      ALERTS_WORKERS: ${ALERTS_WORKERS:-true}
+      # AI provider: none = deterministic engines (default; nothing external is required)
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      NLQ_RO_USER: ${MAIN_DB_RO_USER:-discom_ro}
+      NLQ_RO_PASSWORD: ${MAIN_DB_RO_PASSWORD:-discom_ro_change_me}
+      REPORTS_DIR: /data/reports
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+    volumes:
+      - reports:/data/reports
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${MAIN_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 90s
+
+  main-frontend:
+    <<: *restart
+    build:
+      context: ./main/frontend
+      args:
+        VITE_TILE_URL: ${VITE_TILE_URL:-https://tile.openstreetmap.org/{z}/{x}/{y}.png}
+        # SECURITY: build args end up in the PUBLIC JavaScript bundle. Demo hints are OFF by default and the demo
+        # password is only embedded when you explicitly set VITE_DEMO_PASSWORD (never derived from SEED_DEFAULT_PASSWORD).
+        VITE_DEMO_HINTS: ${VITE_DEMO_HINTS:-false}
+        VITE_DEMO_PASSWORD: ${VITE_DEMO_PASSWORD:-}
+    image: ${IMAGE_PREFIX:-discom}/main-frontend:${IMAGE_TAG:-latest}
+    depends_on:
+      - main-backend
+    ports:
+      - "${APP_BIND:-0.0.0.0}:${MAIN_UI_PORT:-3000}:3000"
+
+volumes:
+  pgdata:
+  mosquitto-data:
+  reports:

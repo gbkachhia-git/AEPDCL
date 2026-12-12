@@ -1,0 +1,14 @@
+# Runtime (versions verified with the test-suite on Python 3.12 / Windows)
+fastapi==0.162.4
+starlette==1.10.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.3
+SQLAlchemy==2.1.8
+psycopg[binary]==3.3.8
+alembic==1.20.1
+PyJWT==2.15.1
+paho-mqtt==2.2.0
+numpy==2.5.4
+orjson==3.13.0
+websockets==17.4
+python-multipart==0.0.33

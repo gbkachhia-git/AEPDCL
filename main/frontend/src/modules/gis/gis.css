@@ -1,0 +1,55 @@
+/* GIS map — symbol, cluster, tooltip and label styling (theme-neutral; works over light and dark base maps). */
+.gis-symbol,
+.gis-fault,
+.gis-cluster {
+  background: transparent;
+  border: 0;
+}
+.gis-symbol svg {
+  display: block;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.55));
+  transition: transform 0.12s ease;
+}
+.gis-symbol:hover svg {
+  transform: scale(1.18);
+}
+.gis-symbol.gis-selected svg,
+.gis-selected svg {
+  filter: drop-shadow(0 0 0 #fff) drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px #3b82f6);
+}
+.gis-cluster div {
+  cursor: pointer;
+  user-select: none;
+}
+.gis-tip {
+  font: 500 12px/1.35 Inter, system-ui, sans-serif;
+  border-radius: 6px;
+  padding: 6px 9px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+.gis-label {
+  font: 600 11px/1 Inter, system-ui, sans-serif;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.86);
+  color: #fff;
+  border: 0;
+  box-shadow: none;
+}
+.gis-label::before {
+  display: none;
+}
+.leaflet-container {
+  /* Leaflet ships its own Helvetica/Arial stack; inherit the shell's theme typeface instead of re-declaring it. */
+  font-family: inherit;
+}
+/* keep map controls clear of the asset drawer (408 px + gutters) */
+.leaflet-right {
+  transition: margin-right 150ms ease;
+}
+.gis-drawer-open .leaflet-right {
+  margin-right: 424px;
+}
+.gis-coords {
+  font: 500 11px/1 'JetBrains Mono', ui-monospace, monospace;
+}
