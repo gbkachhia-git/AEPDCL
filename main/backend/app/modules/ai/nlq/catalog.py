@@ -19,7 +19,7 @@ from sqlalchemy.engine import Engine
 
 # table -> description  (order = order in the LLM prompt)
 TABLE_DOCS: dict[str, str] = {
-    "org_units": "Organisation hierarchy: DISCOM > zone > circle > division > subdivision. parent_id links to the parent unit; level says which.",
+    "org_units": "Organisation hierarchy: DISCOM > region > zone > circle > division > subdivision (MSEDCL structure). parent_id links to the parent unit; level says which (discom|region|zone|circle|division|subdivision); names are real/placeholder names such as 'Pune Zone', users also say 'Zone 1' = the 1st zone ordered by unit_id.",
     "assets": "Every network element. asset_type in (substation, grid_source, power_transformer, busbar, circuit_breaker, isolator, feeder, "
               "distribution_transformer, switch, smart_meter, capacitor_bank, solar_pv, wind, bess, other_der). substation_id/feeder_id/"
               "parent_asset_id reference assets.asset_id (strings). org_unit_id references org_units.id. Soft-deleted rows have deleted_at set.",
@@ -42,6 +42,12 @@ CORE_TABLES = ("org_units", "assets", "asset_connections", "consumers", "mainten
 OPTIONAL_TABLES = ("outages", "outage_affected", "external_alarms", "external_events")
 
 COLUMN_DOCS: dict[str, dict[str, str]] = {
+    "org_units": {
+        "unit_id": "Business id: R1 (region), Z1 (zone), Z1-C1 (circle), Z1-C1-D1 (division), Z1-C1-D1-S1 (sub-division)",
+        "name": "Display name, e.g. 'Pune Region', 'Pune Zone', 'Baramati Zone', 'Rastapeth Urban Circle'",
+        "level": "discom | region | zone | circle | division | subdivision (users say 'Zone 1' = the 1st zone by unit_id, 'Region 1', 'Circle 3' ...)",
+        "parent_id": "-> org_units.id of the parent unit (zone -> region -> discom)",
+    },
     "assets": {
         "asset_id": "Business id, e.g. FDR-SS01-01, DT-0042, SS03", "name": "Display name", "asset_type": "Equipment type (see table doc)",
         "org_unit_id": "-> org_units.id (usually the subdivision)", "substation_id": "asset_id of the parent substation", "feeder_id": "asset_id of the feeder",
@@ -62,11 +68,15 @@ COLUMN_DOCS: dict[str, dict[str, str]] = {
 
 JOINS = [
     "assets.substation_id = substation.asset_id (self-join, alias the second copy)",
-    "assets.org_unit_id = org_units.id ; org_units.parent_id = org_units.id (walk up: subdivision > division > circle > zone)",
+    "assets.org_unit_id = org_units.id ; org_units.parent_id = org_units.id (walk up: subdivision > division > circle > zone > region > discom)",
     "telemetry.asset_id = assets.asset_id ; telemetry_latest.asset_id = assets.asset_id ; telemetry_hourly/daily.asset_id = assets.asset_id",
     "consumers.dt_id / feeder_id / meter_id = assets.asset_id",
     "alerts.asset_id = assets.asset_id",
+    "a region/zone/circle/division filter: EXISTS an ancestor-or-self unit of assets.org_unit_id (recursive walk of org_units.parent_id) whose level and name/unit_id match",
 ]
+# words users say for the org levels -> org_units.level value (documented for the LLM prompt and the planner)
+ORG_SYNONYMS = {"region": "region", "zone": "zone", "circle": "circle", "division": "division", "sub-division": "subdivision",
+                "subdivision": "subdivision", "sub division": "subdivision", "section": "subdivision"}
 
 _SECRET = re.compile(r"(password|secret|token|api_?key|hash|credential)", re.I)
 _EXCLUDED_COLS = {"geojson", "attrs", "extra", "embedding", "evidence", "mitigation", "links", "defaults", "params", "levels", "guards", "applies_to"}

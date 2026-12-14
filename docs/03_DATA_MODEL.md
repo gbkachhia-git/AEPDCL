@@ -6,7 +6,7 @@ Owner of the *core* tables: **MAIN-PLAT**. Each other module owns the tables it 
 
 | Table | Key columns |
 |---|---|
-| `org_units` | `id, unit_id (uniq), name, level ∈ {discom,zone,circle,division,subdivision}, parent_id → org_units.id, attrs JSON` |
+| `org_units` | `id, unit_id (uniq), name, level ∈ {discom,region,zone,circle,division,subdivision} (MSEDCL structure DISCOM → Region → Zone → Circle → Division → Sub-division; plain string column, **no DB CHECK** — adding `region` needed no migration), parent_id → org_units.id, attrs JSON` (root unit: `attrs.level_labels` = the simulator's display labels). Substations hang off a sub-division via `assets.org_unit_id`; zones are children of a region (before the Region level existed they were children of the DISCOM — a re-sync re-parents them). Ordinal aliases used by NLQ/Copilot ("Zone 1", "Region 1", "Circle 3") = the Nth unit of that level ordered by `unit_id`. |
 | `assets` | `id, asset_id (uniq), asset_type, name, org_unit_id → org_units, substation_id (str asset_id), feeder_id (str asset_id), parent_asset_id (str, immediate upstream), voltage_kv, rated_kva, rated_a, rated_kw, phases, lat, lon, geojson JSON (Point/LineString), geom (PostGIS, optional), status ∈ {in_service,out_of_service,standby,proposed,existing}, health_score, source_system, external_id, attrs JSON, commissioned_on, created_at, updated_at, deleted_at` |
 | `asset_connections` | `id, from_asset_id, to_asset_id, connection_type ∈ {feeds,switch,tie,busbar,lt,der}, normally_open bool, state ∈ {closed,open}, conductor_type, length_km, r_ohm_per_km, x_ohm_per_km, c_nf_per_km, rated_a, attrs JSON` — **all connectivity lives here** |
 | `asset_history` | `id, asset_id, ts, actor_id, action, before JSON, after JSON, note` |

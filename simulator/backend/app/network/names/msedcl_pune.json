@@ -1,0 +1,80 @@
+{
+  "_note": "PLACEHOLDER names in the style of MSEDCL (Maharashtra State Electricity Distribution Co. Ltd.) organisation units (Region > Zone > Circle > Division > Sub-division > Substation). They are NOT MSEDCL's official unit names, do not describe real boundaries or assets, and are assigned to the synthetic network purely BY INDEX (list position = unit order) - not by geography. All network data is synthetic.",
+  "discom": "MSEDCL (synthetic demo)",
+  "regions": [
+    "Pune Region"
+  ],
+  "zones": [
+    "Pune Zone",
+    "Baramati Zone"
+  ],
+  "circles": [
+    "Rastapeth Urban Circle",
+    "Ganeshkhind Urban Circle",
+    "Baramati Circle",
+    "Solapur Circle"
+  ],
+  "divisions": [
+    "Rastapeth Division",
+    "Nagar Road Division",
+    "Ganeshkhind Division",
+    "Kothrud Division",
+    "Baramati Division",
+    "Indapur Division",
+    "Solapur Urban Division",
+    "Pandharpur Division"
+  ],
+  "subdivisions": [
+    "Shivajinagar Sub-division",
+    "Camp Sub-division",
+    "Kharadi Sub-division",
+    "Viman Nagar Sub-division",
+    "Aundh Sub-division",
+    "Baner Sub-division",
+    "Kothrud Sub-division",
+    "Warje Sub-division",
+    "Baramati Urban Sub-division",
+    "Baramati Rural Sub-division",
+    "Indapur Sub-division",
+    "Bhigwan Sub-division",
+    "Solapur East Sub-division",
+    "Solapur West Sub-division",
+    "Pandharpur Sub-division",
+    "Mangalwedha Sub-division"
+  ],
+  "substations": [
+    "Hadapsar",
+    "Kothrud",
+    "Hinjewadi",
+    "Wakad",
+    "Baner",
+    "Kharadi",
+    "Pimpri",
+    "Chinchwad",
+    "Shivajinagar",
+    "Katraj",
+    "Aundh",
+    "Viman Nagar",
+    "Warje",
+    "Bibwewadi",
+    "Dhankawadi",
+    "Pashan",
+    "Yerwada",
+    "Magarpatta",
+    "Wagholi",
+    "Chakan",
+    "Talegaon",
+    "Nigdi",
+    "Bhosari",
+    "Kondhwa",
+    "Sinhagad Road"
+  ],
+  "level_labels": {
+    "region": "Region",
+    "zone": "Zone",
+    "circle": "Circle",
+    "division": "Division",
+    "subdivision": "Sub-division",
+    "substation": "Substation"
+  }
+}

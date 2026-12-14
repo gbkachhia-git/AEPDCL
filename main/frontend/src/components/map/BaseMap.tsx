@@ -12,8 +12,8 @@ import { useUi } from '@/stores/ui';
 // Bundler-safe default marker icons (Leaflet otherwise resolves them relative to the CSS and 404s).
 L.Icon.Default.mergeOptions({ iconRetinaUrl, iconUrl, shadowUrl });
 
-/** Centre of the synthetic demo network (Ahmedabad area). Real deployments should derive this from the asset extent. */
-export const DEFAULT_MAP_CENTER: [number, number] = [23.0225, 72.5714];
+/** Centre of the synthetic demo network (Pune area, MSEDCL-style placeholder). Real deployments should derive this from the asset extent. */
+export const DEFAULT_MAP_CENTER: [number, number] = [18.5204, 73.8567];
 
 interface Props {
   center?: [number, number];

@@ -85,7 +85,7 @@ def net(client, db, auth):  # noqa: C901 — one explicit builder keeps the arit
 
     # ---------------------------------------------------------------- org + assets + consumers + maintenance
     units = {}
-    for uid, name, level, parent in (("DISCOM-01", "Demo DISCOM", "discom", None), ("Z1", "Zone 1", "zone", "DISCOM-01"), ("Z2", "Zone 2", "zone", "DISCOM-01"),
+    for uid, name, level, parent in (("DISCOM-01", "Demo DISCOM", "discom", None), ("R1", "Region 1", "region", "DISCOM-01"), ("Z1", "Zone 1", "zone", "R1"), ("Z2", "Zone 2", "zone", "R1"),
                                      ("Z1S", "Subdivision Z1", "subdivision", "Z1"), ("Z2S", "Subdivision Z2", "subdivision", "Z2")):
         o = OrgUnit(unit_id=uid, name=name, level=level, parent_id=units[parent].id if parent else None)
         db.add(o)

@@ -142,3 +142,36 @@ def test_windows_use_local_days_and_data_clock():
     s = timeparse.shift_window(w, "yesterday")
     assert (s.start.astimezone(timezone.utc).isoformat(), s.end.astimezone(timezone.utc).isoformat()) == ("2026-11-08T18:30:00+00:00", "2026-11-09T06:30:00+00:00")
     assert timeparse.resolve({"kind": "latest"}, ANCHOR) is None
+
+
+# ------------------------------------------------------------------------------------------------ UI audit (X2.4a/c) regressions
+def test_singular_superlative_asks_for_one_asset():
+    st = plan("Show the transformer with the lowest voltage").state
+    assert st.limit == 1 and st.order == "asc"
+    assert plan("Which feeder has the highest loading?").state.limit == 1
+    assert plan("Which feeders have the highest loading?").state.limit == 10  # plural: still a leaderboard
+
+
+def test_how_many_consumers_lost_supply_is_an_outage_question_not_a_consumer_inventory():
+    for q in ("How many consumers lost supply?", "How many customers are without power?", "How many consumers are affected by outages?"):
+        st = plan(q).state
+        assert st.intent == "affected_consumers" and st.entity == "consumer", q
+    assert plan("How many consumers are there?").state.intent == "inventory"  # a plain count stays an inventory
+    assert plan("How many consumers lost supply in the last 7 days").state.time["kind"] == "last_n"
+
+
+def test_a_new_complete_request_with_a_different_metric_is_not_a_follow_up():
+    prev = plan("Show the top 10 overloaded feeders").state
+    st = plan("Show energy consumption of Zone 1 for the last 7 days", prev).state
+    assert st.metric == "energy_kwh" and st.threshold is None and st.limit != 10
+    # while short refinements still inherit the previous query
+    keep = plan("Show top 5", prev).state
+    assert keep.metric == prev.metric and keep.limit == 5
+
+
+def test_typo_correction_only_touches_near_vocabulary_words():
+    from app.modules.ai.nlq.typos import fix
+
+    assert fix("Wich feders are overloded?")[0] == "Which feeders are overloaded?"
+    assert fix("Show feeders in Rastapeth Urban Circle DT-0042")[1] == []      # names / ids are never rewritten
+    assert fix("What is the weather today")[1] == []

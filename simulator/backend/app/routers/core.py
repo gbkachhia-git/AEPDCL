@@ -12,6 +12,7 @@ from .. import models as m
 from ..config import get_settings
 from ..db import get_db
 from ..network.catalog import default_network_config
+from ..network.naming import load_names
 from ..runtime import runtime as rt
 from ..security import Principal, create_token, get_principal, require, verify_password
 from ..seed import regenerate_network
@@ -99,7 +100,10 @@ def sim_config_put(body: dict, _: Principal = Depends(require("control"))):
 # ---------------------------------------------------------------------------------------- network
 @router.get("/network/config", tags=["network"])
 def network_config(_: Principal = Depends(require("read"))):
-    return {"config": rt.net_cfg or default_network_config(), "defaults": default_network_config(), "counts": rt.counts()}
+    names = load_names()
+    # a config stored by an older version may lack newer keys (e.g. `regions`): show the effective config
+    return {"config": {**default_network_config(), **(rt.net_cfg or {})}, "defaults": default_network_config(), "counts": rt.counts(),
+            "level_labels": names.level_labels, "names_source": names.source}
 
 
 @router.put("/network/config", tags=["network"])
@@ -111,9 +115,11 @@ def network_config_put(body: dict, db: Session = Depends(get_db), _: Principal =
         if isinstance(base[k], (int, float)) and not isinstance(v, (int, float)):
             raise HTTPException(422, f"'{k}' must be numeric")
         base[k] = v
-    for k in ("zones", "circles", "divisions", "substations", "feeders", "distribution_transformers", "meters"):
+    for k in ("regions", "zones", "circles", "divisions", "substations", "feeders", "distribution_transformers", "meters"):
         if int(base[k]) < 1:
             raise HTTPException(422, f"'{k}' must be >= 1")
+    if int(base["regions"]) > int(base["zones"]):
+        raise HTTPException(422, "regions must be <= zones (at least one zone per region)")
     if int(base["feeders"]) < int(base["substations"]):
         raise HTTPException(422, "feeders must be >= substations")
     if int(base["distribution_transformers"]) < int(base["feeders"]):
@@ -279,6 +285,10 @@ def topology(include_meters: bool = False, db: Session = Depends(get_db), _: Pri
 
 @router.get("/network/hierarchy", tags=["network"])
 def hierarchy(db: Session = Depends(get_db), _: Principal = Depends(require("read"))):
+    """Nested org tree DISCOM > Region > Zone > Circle > Division > Sub-division > Substation. Every org node carries
+    `substation_count`, `feeders`, `distribution_transformers` (totals below it) and `level_label` (display label from the names file);
+    the root also carries `level_labels`."""
+    labels = {"discom": "DISCOM", **load_names().level_labels}
     units = db.execute(select(m.OrgUnit)).scalars().all()
     by_parent: dict[str | None, list] = {}
     for u in units:
@@ -292,10 +302,14 @@ def hierarchy(db: Session = Depends(get_db), _: Principal = Depends(require("rea
 
     def node(u: m.OrgUnit) -> dict:
         kids = [node(c) for c in sorted(by_parent.get(u.unit_id, []), key=lambda x: x.unit_id)]
-        sub_nodes = [{"asset_id": s.asset_id, "name": s.name, "level": "substation", "feeders": cnt.get(s.asset_id, 0),
+        sub_nodes = [{"asset_id": s.asset_id, "name": s.name, "level": "substation", "level_label": labels["substation"], "feeders": cnt.get(s.asset_id, 0),
                       "distribution_transformers": dtc.get(s.asset_id, 0), "rated_kva": s.rated_kva} for s in subs_by_unit.get(u.unit_id, [])]
-        return {"unit_id": u.unit_id, "name": u.name, "level": u.level, "children": kids, "substations": sub_nodes,
-                "substation_count": len(sub_nodes) + sum(k["substation_count"] for k in kids)}
+        return {"unit_id": u.unit_id, "name": u.name, "level": u.level, "level_label": labels.get(u.level, u.level), "children": kids, "substations": sub_nodes,
+                "substation_count": len(sub_nodes) + sum(k["substation_count"] for k in kids),
+                "feeders": sum(s["feeders"] for s in sub_nodes) + sum(k["feeders"] for k in kids),
+                "distribution_transformers": sum(s["distribution_transformers"] for s in sub_nodes) + sum(k["distribution_transformers"] for k in kids)}
 
     roots = [node(u) for u in by_parent.get(None, [])]
-    return roots[0] if len(roots) == 1 else {"children": roots}
+    if len(roots) == 1:
+        return {**roots[0], "level_labels": labels}
+    return {"children": roots, "level_labels": labels}

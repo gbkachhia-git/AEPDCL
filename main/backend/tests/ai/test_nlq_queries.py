@@ -144,7 +144,7 @@ def test_d5_chain_keeps_context_and_refines(client, auth):
     got2 = rows_by_col(s2)
     zone1 = df("SELECT a.asset_id, tl.loading_pct FROM assets a JOIN telemetry_latest tl ON tl.asset_id = a.asset_id "
                "WHERE a.asset_type = 'feeder' AND a.substation_id IN ('SS01','SS02','SS03') ORDER BY tl.loading_pct DESC, a.asset_id LIMIT 10")
-    assert list(got2.asset_id) == list(zone1.asset_id) and set(got2.zone) == {"Zone 1"}
+    assert list(got2.asset_id) == list(zone1.asset_id) and set(got2.zone) == {"Pune Zone"}
     assert s2["chart"]["type"] == "bar"  # the bar-chart request persists
     assert s2["state"]["filters"][0]["value"] == "Z1"
 

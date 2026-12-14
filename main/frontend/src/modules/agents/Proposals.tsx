@@ -13,7 +13,7 @@ import { JsonViewer } from '@/components/JsonViewer';
 import { useApi, useApiQuery } from '@/hooks/useApi';
 import { errorMessage } from '@/lib/http';
 import { useAgentsInvalidate, type ActionResult, type Execution, type Proposal } from './api';
-import { actionLabel, approvability, confidenceLevel, confidencePct, impactRows, PROPOSAL_STATUS } from './format';
+import { actionLabel, alternativeDetail, approvability, confidenceLevel, confidencePct, impactRows, PROPOSAL_STATUS } from './format';
 import { usePerms } from './perms';
 
 const ACTION_COLOR: Record<string, 'error' | 'info' | 'default'> = { switching: 'error', publish: 'info', advice: 'default' };
@@ -265,7 +265,7 @@ export function ProposalCard({ proposalId, initial, defaultOpen = false }: { pro
                     <TableRow key={i}>
                       <TableCell>{String(a.type ?? a.switch ?? `option ${i + 1}`)}</TableCell>
                       <TableCell>{a.feasible === undefined ? '—' : a.feasible ? 'yes' : 'no'}</TableCell>
-                      <TableCell sx={{ color: 'text.secondary' }}>{String(a.description ?? a.detail ?? JSON.stringify(a).slice(0, 120))}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary' }}>{alternativeDetail(a)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

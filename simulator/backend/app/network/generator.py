@@ -1,6 +1,8 @@
 """Deterministic (seeded) synthetic DISCOM network generator.
 
-All locations are SYNTHETIC points around Ahmedabad (not real operational assets).
+All locations are SYNTHETIC points around the configured centre (default Pune; not real operational assets).
+Organisation hierarchy (MSEDCL style): DISCOM > Region > Zone > Circle > Division > Sub-division > Substation; unit names come from
+network/naming.py (editable JSON file), unit IDs are structural (R1, Z1, Z1-C1, Z1-C1-D1, Z1-C1-D1-S1, SS01 ...) and never depend on the names.
 Equipment is sized from simulated base-case peak demand so loading at peak lies in 45–92 % (docs/04 §8).
 """
 from __future__ import annotations
@@ -15,9 +17,10 @@ from sqlalchemy.orm import Session
 from .. import models as m
 from ..physics import profiles as pf
 from .catalog import (
-    CATEGORY_LOAD_KW, CATEGORY_NAME, CONDUCTORS, DT_SIZES_KVA, LOCALITY_NAMES, PTR_SIZES_KVA, TARIFFS,
+    CATEGORY_LOAD_KW, CATEGORY_NAME, CONDUCTORS, DT_SIZES_KVA, PTR_SIZES_KVA, TARIFFS,
     default_network_config, default_sim_config, dt_electrical, ptr_electrical, split_counts,
 )
+from .naming import load_names
 from .ties import haversine_km, plan_ties, tie_rows  # noqa: F401  (haversine_km re-exported)
 
 SQRT3 = math.sqrt(3.0)
@@ -42,6 +45,10 @@ def build_network(cfg: dict | None = None) -> dict[str, Any]:
     rng = np.random.default_rng(int(cfg["seed"]))
     lat0, lon0, rad = float(cfg["centre_lat"]), float(cfg["centre_lon"]), float(cfg["radius_km"])
     n_sub, n_zone, n_circ = int(cfg["substations"]), int(cfg["zones"]), int(cfg["circles"])
+    n_reg = int(cfg.get("regions", 1))
+    if n_reg < 1 or n_reg > n_zone:
+        raise ValueError(f"regions must be between 1 and zones ({n_zone}), got {n_reg}")
+    names = load_names()
     n_div, n_subdiv = int(cfg["divisions"]), int(cfg["subdivisions_per_division"])
     n_ptr = int(cfg["power_transformers_per_substation"])
     n_fdr, n_dt, n_met = int(cfg["feeders"]), int(cfg["distribution_transformers"]), int(cfg["meters"])
@@ -54,35 +61,44 @@ def build_network(cfg: dict | None = None) -> dict[str, Any]:
     org: list[dict] = []
 
     # ------------------------------------------------------------------ org hierarchy
-    org.append(dict(unit_id="DISCOM-01", name="Demo DISCOM (synthetic)", level="discom", parent_id=None))
+    org.append(dict(unit_id="DISCOM-01", name=names.discom, level="discom", parent_id=None))
+    zones_per_region = split_counts(n_zone, n_reg)
     circles_per_zone = split_counts(n_circ, n_zone)
     divs_per_circle = split_counts(n_div, n_circ)
     circle_idx = 0
     zone_circles: dict[int, list[str]] = {}
+    zone_region: dict[int, str] = {}
     circle_divs: dict[str, list[str]] = {}
     div_subdivs: dict[str, list[str]] = {}
     div_counter = 0
-    for z in range(n_zone):
-        zid = f"Z{z + 1}"
-        org.append(dict(unit_id=zid, name=f"Zone {z + 1}" + (" (West)" if z == 0 else " (East)" if z == 1 else ""),
-                        level="zone", parent_id="DISCOM-01"))
-        zone_circles[z] = []
-        for c in range(circles_per_zone[z]):
-            cid = f"{zid}-C{c + 1}"
-            org.append(dict(unit_id=cid, name=f"Circle {z + 1}.{c + 1}", level="circle", parent_id=zid))
-            zone_circles[z].append(cid)
-            circle_divs[cid] = []
-            for d in range(divs_per_circle[circle_idx]):
-                did = f"{cid}-D{d + 1}"
-                div_counter += 1
-                org.append(dict(unit_id=did, name=f"Division {div_counter}", level="division", parent_id=cid))
-                circle_divs[cid].append(did)
-                div_subdivs[did] = []
-                for s in range(n_subdiv):
-                    sid = f"{did}-S{s + 1}"
-                    org.append(dict(unit_id=sid, name=f"Subdivision {div_counter}.{s + 1}", level="subdivision", parent_id=did))
-                    div_subdivs[did].append(sid)
-            circle_idx += 1
+    subdiv_counter = 0
+    z = 0
+    for r in range(n_reg):
+        rid = f"R{r + 1}"
+        org.append(dict(unit_id=rid, name=names.name("region", r), level="region", parent_id="DISCOM-01"))
+        for _ in range(zones_per_region[r]):
+            zid = f"Z{z + 1}"
+            zone_region[z] = rid
+            org.append(dict(unit_id=zid, name=names.name("zone", z), level="zone", parent_id=rid))
+            zone_circles[z] = []
+            for c in range(circles_per_zone[z]):
+                cid = f"{zid}-C{c + 1}"
+                org.append(dict(unit_id=cid, name=names.name("circle", circle_idx), level="circle", parent_id=zid))
+                zone_circles[z].append(cid)
+                circle_divs[cid] = []
+                for d in range(divs_per_circle[circle_idx]):
+                    did = f"{cid}-D{d + 1}"
+                    org.append(dict(unit_id=did, name=names.name("division", div_counter), level="division", parent_id=cid))
+                    div_counter += 1
+                    circle_divs[cid].append(did)
+                    div_subdivs[did] = []
+                    for s_ in range(n_subdiv):
+                        sid_ = f"{did}-S{s_ + 1}"
+                        org.append(dict(unit_id=sid_, name=names.name("subdivision", subdiv_counter), level="subdivision", parent_id=did))
+                        subdiv_counter += 1
+                        div_subdivs[did].append(sid_)
+                circle_idx += 1
+            z += 1
 
     # ------------------------------------------------------------------ substation placement (farthest-point)
     n_cand = 600
@@ -133,11 +149,12 @@ def build_network(cfg: dict | None = None) -> dict[str, Any]:
         x, y = sub_xy[si]
         slat, slon = km_to_latlon(lat0, lon0, float(x), float(y))
         unit = info["subdiv"]
-        name = f"{sid} {LOCALITY_NAMES[si % len(LOCALITY_NAMES)]} 33/11 kV (synthetic)"
+        name = f"{sid} {names.name('substation', si)} 33/11 kV S/S (synthetic)"
         assets.append(dict(asset_id=sid, asset_type="substation", name=name, org_unit_id=unit, substation_id=sid, feeder_id=None,
                            parent_id=None, voltage_kv=33.0, rated_kva=None, rated_a=None, lat=slat, lon=slon,
                            geojson={"type": "Point", "coordinates": [slon, slat]}, status="in_service",
-                           attrs=dict(synthetic=True, zone=f"Z{info['zone'] + 1}", circle=info["circle"], division=info["division"],
+                           attrs=dict(synthetic=True, region=zone_region[info["zone"]], zone=f"Z{info['zone'] + 1}", circle=info["circle"], division=info["division"],
+                                      subdivision=unit,
                                       dist_from_centre_km=round(float(math.hypot(x, y)), 2))))
         grid = f"GRID-{sid}"
         bus33 = f"BUS-{sid}-33"
@@ -199,7 +216,8 @@ def build_network(cfg: dict | None = None) -> dict[str, Any]:
                 route.append([dlon, dlat])
             feeders_meta.append(dict(fid=fid, sid=sid, k=k + 1, ptr_idx=ptr_k, ptr=f"PTR-{sid}-{ptr_k + 1}", bus=f"BUS-{sid}-{sections[ptr_k]}",
                                      dom=dom, head_len=head_len, route=route, dts=dt_rows, unit=unit, slat=slat, slon=slon,
-                                     cb=f"CB-{sid}-{k + 1:02d}", iso=f"ISO-{sid}-{k + 1:02d}", zone=f"Z{info['zone'] + 1}"))
+                                     cb=f"CB-{sid}-{k + 1:02d}", iso=f"ISO-{sid}-{k + 1:02d}", zone=f"Z{info['zone'] + 1}",
+                                     region=zone_region[info["zone"]]))
 
     # ------------------------------------------------------------------ consumers per DT
     all_dts = [(f, d) for f in feeders_meta for d in f["dts"]]
@@ -316,7 +334,7 @@ def build_network(cfg: dict | None = None) -> dict[str, Any]:
                            attrs=dict(synthetic=True, conductor=cond[0], r_ohm_per_km=cond[1], x_ohm_per_km=cond[2], length_km=round(lenkm, 2),
                                       dominant_category=f["dom"], ptr_id=f["ptr"], section_bus=f["bus"], cb_id=f["cb"], iso_id=f["iso"],
                                       head_length_km=round(f["head_len"], 3), n_dts=len(f["dts"]), base_peak_a=round(f["ipk"], 1),
-                                      zone=f["zone"])))
+                                      region=f["region"], zone=f["zone"])))
         conns.append(dict(from_id=f["bus"], to_id=f["cb"], conn_type="feeds"))
         conns.append(dict(from_id=f["cb"], to_id=f["iso"], conn_type="feeds"))
         conns.append(dict(from_id=f["iso"], to_id=fid, conn_type="feeds"))

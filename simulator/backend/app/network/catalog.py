@@ -40,12 +40,8 @@ CATEGORY_NAME = {
     "agricultural": "Pump Cluster",
 }
 
-LOCALITY_NAMES = [
-    "Navrangpura", "Satellite", "Maninagar", "Naroda", "Bopal", "Chandkheda", "Vastral", "Gota", "Sanand", "Narol",
-    "Thaltej", "Ghatlodia", "Odhav", "Vatva", "Sarkhej", "Ranip", "Bapunagar", "Shilaj", "Kalol", "Dholka",
-]
-
 DEFAULT_NETWORK_CONFIG: dict = {
+    "regions": 1,          # MSEDCL-style hierarchy: DISCOM > Region > Zone > Circle > Division > Sub-division > Substation
     "zones": 2,
     "circles": 4,
     "divisions": 8,
@@ -62,8 +58,8 @@ DEFAULT_NETWORK_CONFIG: dict = {
     "capacitor_bank_substation_fraction": 0.5,
     "tie_fraction": 0.5,
     "tie_max_km": 5.0,
-    "centre_lat": 23.0225,
-    "centre_lon": 72.5714,
+    "centre_lat": 18.5204,   # Pune (synthetic network centre)
+    "centre_lon": 73.8567,
     "radius_km": 25.0,
     "seed": 20261111,
 }

@@ -232,6 +232,24 @@ def test_default_view_follows_the_role(net, api, user, view):
     assert api("/api/v1/dashboard/summary?range=1h", net.headers[user])["default_view"] == view
 
 
+def test_region_scope_covers_both_zones_zone_scope_only_one(net, api, db):
+    """DISCOM > Region R1 > Zone Z1 / Z2: a user scoped to the region sees the whole fixture network, a zone user only their part."""
+    from app.core.deps import clear_principal_cache, clear_scope_cache
+
+    def kpis_for(unit: str) -> dict:
+        db.execute(text("UPDATE users SET scope_org_unit_id = :z WHERE username = 'viewer'"), {"z": net.units[unit].id})
+        db.commit()
+        clear_principal_cache()
+        clear_scope_cache()
+        d = api("/api/v1/dashboard/summary?range=24h", net.headers["viewer"])
+        return {k: KPI(d, k)["value"] for k in ("substations", "feeders", "distribution_transformers")}
+
+    whole = kpis_for("R1")
+    assert whole["substations"] == 2 and whole["feeders"] == 3 and whole["distribution_transformers"] == 6   # SS01 (2 feeders, 4 DTs) + SS02 (1, 2)
+    z1 = kpis_for("Z1")
+    assert z1 == {"substations": 1, "feeders": 2, "distribution_transformers": 4}
+
+
 def test_org_scope_restricts_every_figure(net, api, db):
     db.execute(text("UPDATE users SET scope_org_unit_id = :z WHERE username = 'viewer'"), {"z": net.units["Z1"].id})
     db.commit()

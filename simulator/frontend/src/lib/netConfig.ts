@@ -3,6 +3,7 @@
 export type Cfg = Record<string, any>
 
 export const COUNT_KEYS = [
+  'regions',
   'zones',
   'circles',
   'divisions',
@@ -43,6 +44,7 @@ export function validateNetworkConfig(cfg: Cfg): Record<string, string> {
   if (ok('consumers') && ok('meters') && num('consumers') < num('meters')) {
     e.consumers = 'Consumers cannot be fewer than meters'
   }
+  if (ok('zones') && ok('regions') && num('zones') < num('regions')) e.zones = 'At least one zone per region'
   if (ok('circles') && ok('zones') && num('circles') < num('zones')) e.circles = 'At least one circle per zone'
   if (ok('divisions') && ok('circles') && num('divisions') < num('circles')) e.divisions = 'At least one division per circle'
 
@@ -95,4 +97,42 @@ export function plannedAssetCount(cfg: Cfg): number {
   const n = (k: string) => (Number.isFinite(Number(cfg[k])) ? Number(cfg[k]) : 0)
   const ptr = n('power_transformers_per_substation') * n('substations')
   return n('substations') + ptr + n('feeders') + n('distribution_transformers') + n('meters') + n('solar') + n('bess')
+}
+
+/** Org-level display labels (`level_labels` from the backend names file); used when a level is named in the UI. */
+export type LevelLabels = Record<string, string>
+export const DEFAULT_LEVEL_LABELS: LevelLabels = {
+  discom: 'DISCOM',
+  region: 'Region',
+  zone: 'Zone',
+  circle: 'Circle',
+  division: 'Division',
+  subdivision: 'Sub-division',
+  substation: 'Substation',
+}
+export const HIERARCHY_LEVELS = ['discom', 'region', 'zone', 'circle', 'division', 'subdivision', 'substation'] as const
+
+export function mergeLabels(labels?: LevelLabels | null): LevelLabels {
+  return { ...DEFAULT_LEVEL_LABELS, ...(labels && typeof labels === 'object' ? labels : {}) }
+}
+
+/** "DISCOM → Region → Zone → … → Substation" using the configured labels. */
+export function hierarchyTitle(labels?: LevelLabels | null): string {
+  const l = mergeLabels(labels)
+  return HIERARCHY_LEVELS.map((k) => l[k]).join(' → ')
+}
+
+/** Field label for the org-structure count keys ("regions" → "Regions", "subdivisions_per_division" → "Sub-divisions per division"); null for other keys. */
+export function configFieldLabel(key: string, labels?: LevelLabels | null): string | null {
+  const l = mergeLabels(labels)
+  const plural = (lv: string) => `${l[lv]}s`
+  switch (key) {
+    case 'regions': return plural('region')
+    case 'zones': return plural('zone')
+    case 'circles': return plural('circle')
+    case 'divisions': return plural('division')
+    case 'substations': return plural('substation')
+    case 'subdivisions_per_division': return `${plural('subdivision')} per ${l.division.toLowerCase()}`
+    default: return null
+  }
 }

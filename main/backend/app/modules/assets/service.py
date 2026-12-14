@@ -338,6 +338,17 @@ def summary(db: Session, user: Principal) -> dict[str, Any]:
     }
 
 
+def level_labels(db: Session) -> dict[str, str]:
+    """Display name per org level. Defaults, overridden by the `level_labels` the simulator/GIS sync stored on the root unit."""
+    from app.modules.assets.constants import ORG_LEVEL_LABELS
+    out = dict(ORG_LEVEL_LABELS)
+    for (attrs,) in db.execute(select(OrgUnit.attrs).where(OrgUnit.parent_id.is_(None))):
+        got = (attrs or {}).get("level_labels")
+        if isinstance(got, dict):
+            out.update({k: str(v) for k, v in got.items() if k in out and v})
+    return out
+
+
 def org_path(db: Session, org_unit_id: int | None, orgs: dict[int, OrgUnit]) -> list[dict]:
     path, cur, guard = [], orgs.get(org_unit_id) if org_unit_id else None, 0
     while cur is not None and guard < 10:

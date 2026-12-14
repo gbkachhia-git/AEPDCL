@@ -59,7 +59,7 @@ def gis_features(type: str | None = None, bbox: str | None = None, db: Session =
                  "substation_id": a.substation_id, "feeder_id": a.feeder_id, "parent_id": a.parent_id, "status": a.status, "synthetic": True}
         feats.append({"type": "Feature", "id": a.asset_id, "geometry": a.geojson, "properties": props})
     return {"type": "FeatureCollection", "features": feats, "metadata": {"count": len(feats), "synthetic": True,
-                                                                          "disclaimer": "Generated sample coordinates around Ahmedabad; not real operational assets"}}
+                                                                          "disclaimer": "Generated sample coordinates around the configured synthetic centre (default: Pune); not real operational assets"}}
 
 
 # ============================================================================================ SCADA

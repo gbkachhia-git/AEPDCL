@@ -71,9 +71,14 @@ def end_run(db: Session, run: IntegrationRun, res: RunResult, t0: float, client:
     return res
 
 
-def _flatten_hierarchy(node: dict, parent: str | None, out: list[dict]) -> None:
+def _flatten_hierarchy(node: dict, parent: str | None, out: list[dict], labels: dict | None = None) -> None:
+    """Depth-first (parents before children). Levels: discom → region → zone → circle → division → subdivision.
+    The simulator's `level_labels` (root of /network/hierarchy) are kept on the root unit so the UI can show the operator's wording."""
+    attrs: dict[str, Any] = {"synthetic": True}
+    if parent is None and isinstance(labels, dict) and labels:
+        attrs["level_labels"] = {str(k): str(v) for k, v in labels.items()}
     out.append({"unit_id": node["unit_id"], "name": node.get("name") or node["unit_id"], "level": node.get("level") or "discom",
-                "parent_unit_id": parent, "attrs": {"synthetic": True}})
+                "parent_unit_id": parent, "attrs": attrs})
     for ch in node.get("children") or []:
         _flatten_hierarchy(ch, node["unit_id"], out)
 
@@ -159,7 +164,7 @@ def _reinstated(db: Session, source: str, present_assets: set[str]) -> int:
 def build_gis_payload(client: RestClient) -> dict[str, Any]:
     hier = client.get_json("/network/hierarchy")
     org_units: list[dict] = []
-    _flatten_hierarchy(hier, None, org_units)
+    _flatten_hierarchy(hier, None, org_units, hier.get("level_labels"))
     items = list(client.paged("/network/assets"))
     feats = {f["id"]: f for f in client.get_json("/gis/features").get("features", [])}
     switches = {s["asset_id"]: s for s in client.paged("/switching/switches")}

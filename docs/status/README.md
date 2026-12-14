@@ -10,3 +10,5 @@ Required sections:
 5. **Hand-off notes** for other streams
 
 The integration phase aggregates these into `docs/VERIFICATION_STATUS.md` and the final compliance matrix.
+
+* `HIERARCHY-MAIN.md` — Region level + MSEDCL-style hierarchy in the main platform (2026-12-13).

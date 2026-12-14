@@ -5,6 +5,7 @@ store (`/integration/received/{receipt}`) and its body + checksum are compared w
 injection (`/integration/receiver-config`) proves retries, and that a dead receiver yields `failed` — never a fake success."""
 from __future__ import annotations
 
+import uuid
 import time
 
 import pytest
@@ -67,6 +68,27 @@ def test_publish_is_acked_verified_and_really_stored_by_the_receiver(client, sim
         assert rec["body"]["recommendation"]["actions"][0]["type"] == "transfer_load"
         assert rec["body"]["approved_by"] == "pytest" and rec["body"]["approval_ref"] == "APR-PYTEST" and rec["body"]["data_class"] == "ai_inferred"
     assert len(acked) == 2 and all(a["ack"]["ack"] is True for a in acked)  # bus + WebSocket announce only after verification
+
+
+def test_rule_alert_with_internal_measured_label_is_delivered_not_422(client, sim):
+    """Regression (UI audit): threshold/SCADA alerts carry the internal label data_class="measured"; the receivers only accept
+    ai_inferred|calculated|forecast and answered HTTP 422 for every such alert (hundreds of FAILED rows in the message log)."""
+    r = pub(kind="alert", severity="critical", data_class="measured", evidence={"metric": "loading_pct", "value": 118.0}, title="Overloading probe (pytest)")[0]
+    assert r.status == "acked" and r.verified, r.error
+    got = sim.get(f"/integration/received/{r.receipt_id}").json()["body"]
+    assert got["data_class"] == "calculated" and got["evidence"]["source_data_class"] == "measured" and got["evidence"]["value"] == 118.0
+    assert publisher.outbound_data_class("forecast", None) == ("forecast", {})
+
+
+def test_retry_of_a_message_stored_with_the_old_label_is_normalised(client, sim):
+    r = pub(kind="alert", severity="high", title="Old-label retry probe (pytest)")[0]
+    with session_scope() as s:  # emulate a row written before the mapping existed
+        m = s.get(IntegrationMessage, r.log_id)
+        m.request_body = {**m.request_body, "message_id": f"old-label-retry-{uuid.uuid4().hex[:12]}", "data_class": "measured"}
+        m.status = "failed"
+    res = publisher.retry_message(r.log_id)
+    assert res is not None and res.status == "acked", res
+    assert log_row(r.log_id).request_body["data_class"] == "calculated"
 
 
 def test_receiver_counts_increase_per_system(client, sim):

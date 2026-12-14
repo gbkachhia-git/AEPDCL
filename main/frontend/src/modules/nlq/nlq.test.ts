@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableTypes, buildChart, canChart } from './chart';
+import { availableTypes, axisLabel, buildChart, canChart } from './chart';
 import { columnHeader, formatAsOf, formatCell, formatMs } from './format';
 import type { ChartDesc, ColumnMeta } from './types';
 
@@ -100,5 +100,23 @@ describe('formatters', () => {
     expect(formatMs(1530)).toBe('1.5 s');
     expect(formatMs(null)).toBe('–');
     expect(formatAsOf('2026-11-10T06:30:00+00:00')).toMatch(/10 Nov 2026.*12:00 IST/);
+  });
+});
+
+describe('chart axis labels and legend', () => {
+  it('shortens "<asset id> <description>" names to the asset id and drops the synthetic suffix', () => {
+    expect(axisLabel('FDR-SS05-05 11 kV feeder', 'FDR-SS05-05')).toBe('FDR-SS05-05');
+    expect(axisLabel('SS05 Baner 33/11 kV S/S (synthetic)', null)).toBe('SS05 Baner 33/11 kV S/S');
+    expect(axisLabel('Feeder 1', 'FDR-1')).toBe('Feeder 1');
+  });
+  it('uses the short label on the category axis and hides a single-entry legend', () => {
+    const c = cols.map((x) => x);
+    const r = [['FDR-SS05-05', 'FDR-SS05-05 11 kV feeder', 38.1, 40]];
+    const o = buildChart({ type: 'bar', x: 'name', y: ['loading_pct'] }, c, r, 'bar')!.option as any;
+    expect(o.xAxis.data).toEqual(['FDR-SS05-05']);
+    expect(o.legend).toEqual({ show: false });
+    const g = buildChart({ type: 'bar', x: 'name', y: ['loading_pct', 'loading_pct_yesterday'], grouped: true }, c, r, 'bar', 'T')!.option as any;
+    expect(g.legend.show).not.toBe(false);
+    expect(g.grid.top).toBeGreaterThan(70);
   });
 });

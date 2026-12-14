@@ -94,8 +94,8 @@ Shell provides: auth guard, role-aware left nav (hide routes lacking permission)
 | `GET /assets/{id}/source` | `assets:read` | is it energised + upstream roots |
 | `POST /assets/{id}/switch` `{action:open|close, allow_parallel?, reason?}` | any(`assets:connectivity`,`ops:switch`) | operates the switch in the network **model** (radial/loop rule for tie switches ⇒ 409 `loop_closure`); returns impact when opening |
 | `GET /connections?asset_id&connection_type` · `POST /connections` · `POST /connections/validate` · `DELETE /connections/{id}` · `POST /connections/{id}/state` | `assets:read` / `assets:connectivity` | rule-validated connectivity (type matrix, voltage compatibility, no duplicate, single-parent radial, no supply loops) — 422 `invalid_connection` with the full check report |
-| `GET /hierarchy/tree?root&depth&limit` | any(`assets:read`,`dashboard:read`) | DISCOM→…→substation→(PTR/bus/CB/ISO/feeder/switch/cap)→feeder→DT→meters+consumers, rolled-up `counts`, lazy via `root` |
-| `GET/POST /org-units` · `PUT/DELETE /org-units/{unit_id}` | any(`assets:read`,`dashboard:read`) / `assets:write` / `assets:delete` | |
+| `GET /hierarchy/tree?root&depth&limit` | any(`assets:read`,`dashboard:read`) | DISCOM→Region→Zone→Circle→Division→Sub-division→substation→(PTR/bus/CB/ISO/feeder/switch/cap)→feeder→DT→meters+consumers, rolled-up `counts`, lazy via `root` |
+| `GET/POST /org-units` · `PUT/DELETE /org-units/{unit_id}` | any(`assets:read`,`dashboard:read`) / `assets:write` / `assets:delete` | `level` ∈ `discom|region|zone|circle|division|subdivision`; `GET` returns `{items (hierarchy order), level_labels}`, filters `?level=&parent=`; `/hierarchy/tree` also returns `level_labels`. `depth=6` from the root reaches the substation nodes (DISCOM, region, zone, circle, division, sub-division, substation), `depth=7` its equipment. Scope types accepted by reports/analytics: `network|region|zone|circle|division|subdivision|substation|feeder|asset`. |
 | `GET /consumers` `?q&category&dt_id&feeder_id&substation_id` · `GET /consumers/{id}` | `assets:read` | |
 | `POST /assets/bulk-upsert` `{source_system, org_units[], assets[], connections[], consumers[], dry_run}` | `integration:manage` | **Integration Hub sync**: idempotent (`inserted/updated/skipped/errors` per entity), merge semantics (absent fields unchanged), per-record validation errors, `dry_run` |
 | `GET /telemetry/latest?asset_ids&asset_type&substation_id&feeder_id&limit` | any(`telemetry:read`,`dashboard:read`) | `{items:[{asset_id,asset_type,name,ts,last_seen_at,age_s,stale,quality,origin,seq,values}], stale_after_s}` |
@@ -243,7 +243,7 @@ Bus: approval publishes `topology.changed {reason:"sld_approval", diagram_id, ve
 Settings used (all editable): `dashboard.refresh_s`, `dashboard.cache_ttl_s`, `dashboard.range_cache_s`, `dashboard.insights.{ttl_s,horizon_h,lookback_days,top_n,anomaly_recent_h,voltage_margin_pu,assumed_age_years}`, plus all `threshold.*`.
 
 ### REPORTS (M12 — 12 reports, PDF / Excel / CSV) — all under `/api/v1`
-Request `params` (all endpoints that take a report): `{range: 15m|1h|6h|12h|24h|7d|30d|90d|custom, from, to (ISO UTC; custom only), scope_type: network|zone|circle|division|subdivision|substation|feeder|asset, scope_id, options:{…per report…}}`. The scope is always intersected with the caller's own org-unit scope; a scope outside it is refused with **403 `out_of_scope`** (never silently widened).
+Request `params` (all endpoints that take a report): `{range: 15m|1h|6h|12h|24h|7d|30d|90d|custom, from, to (ISO UTC; custom only), scope_type: network|region|zone|circle|division|subdivision|substation|feeder|asset, scope_id, options:{…per report…}}`. The scope is always intersected with the caller's own org-unit scope; a scope outside it is refused with **403 `out_of_scope`** (never silently widened).
 
 | Method / path | Permission | Purpose |
 |---|---|---|

@@ -28,6 +28,7 @@ import { roleLabel } from '../lib/permissions';
 import { deactivateBlockReason, deleteBlockReason, userStatus } from '../lib/users';
 import { ResetPasswordDialog } from './ResetPasswordDialog';
 import { UserDialog } from './UserDialog';
+import { levelLabel } from '@/lib/orgLevels';
 
 type Action = 'edit' | 'reset' | 'delete' | 'deactivate' | 'reactivate' | 'revoke' | 'unlock';
 interface Dialog {
@@ -96,7 +97,7 @@ export function UsersTab() {
       },
       {
         field: 'scope', headerName: 'Data scope', minWidth: 150, flex: 0.8, sortable: false,
-        valueGetter: (_v, r) => (r.scope ? `${r.scope.name} (${r.scope.unit_id})` : 'Entire DISCOM'),
+        valueGetter: (_v, r) => (r.scope ? `${r.scope.name} (${levelLabel(r.scope.level)} · ${r.scope.unit_id})` : 'Entire DISCOM'),
       },
       {
         field: 'is_active', headerName: 'Status', width: 110,

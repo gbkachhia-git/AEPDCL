@@ -73,6 +73,12 @@ def test_grid_performance_scope_filters_partition_the_network(preview, net):
     assert (s1["Feeders in scope"], s1["Distribution transformers in scope"], s2["Feeders in scope"]) == (2, 4, 1)
     z1 = kpi_map(preview("grid_performance", scope_type="zone", scope_id="Z1"))
     assert z1["Energy imported at substations"] == s1["Energy imported at substations"]
+    # Region level (DISCOM > Region > Zone ...): the region holds both zones, so it equals the whole network; a zone is a strict part
+    r1 = kpi_map(preview("grid_performance", scope_type="region", scope_id="R1"))
+    assert r1["Energy imported at substations"] == pytest.approx(whole, abs=TOL)
+    assert r1["Energy imported at substations"] > z1["Energy imported at substations"]
+    bad = preview("grid_performance", scope_type="region", scope_id="Z1", expect=404)   # a zone id is not a region
+    assert bad.status_code == 404
 
 
 def test_grid_performance_narrower_window_changes_figures(client, net):

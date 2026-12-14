@@ -49,7 +49,7 @@ def _hours(tel: pd.DataFrame, thr: float) -> pd.Series:
 # ================================================================================================ 1. GRID PERFORMANCE
 @report("grid_performance", "Grid Performance Report", "Grid",
         "Network-wide demand, energy, voltage, frequency, power factor, DER contribution, losses, alerts and outages for the selected window.",
-        scope_types=("network", "zone", "circle", "division", "subdivision", "substation"), needs=("telemetry", "assets", "alerts", "outages"))
+        scope_types=("network", "region", "zone", "circle", "division", "subdivision", "substation"), needs=("telemetry", "assets", "alerts", "outages"))
 def grid_performance(ctx: Ctx) -> ReportOut:
     A = ctx.assets()
     typ = A.asset_type
@@ -155,7 +155,7 @@ def grid_performance(ctx: Ctx) -> ReportOut:
 # ================================================================================================ 2. SUBSTATION PERFORMANCE
 @report("substation_performance", "Substation Performance Report", "Grid",
         "Per-substation demand, energy, voltage, power-factor, power-transformer loading, feeder status, alerts and outages.",
-        scope_types=("network", "zone", "circle", "division", "subdivision", "substation"), needs=("telemetry", "assets", "alerts", "outages"))
+        scope_types=("network", "region", "zone", "circle", "division", "subdivision", "substation"), needs=("telemetry", "assets", "alerts", "outages"))
 def substation_performance(ctx: Ctx) -> ReportOut:
     A = ctx.assets()
     subs = A[A.asset_type == "substation"]

@@ -25,13 +25,14 @@ from app.core import settings_service as ss
 from app.core.deps import descendant_unit_ids, scope_unit_ids
 from app.core.errors import forbidden, not_found, unprocessable
 from app.core.principal import Principal
+from app.modules.assets.constants import ORG_LEVEL_LABELS
 from app.engines.reports import Column, Provenance, TableSection
 from app.modules.telemetry import repository as repo
 
 IST = timezone(timedelta(hours=5, minutes=30))
 MAX_GAP_H = 2.0
-SCOPE_TYPES = ("network", "zone", "circle", "division", "subdivision", "substation", "feeder", "asset")
-ORG_LEVELS = ("zone", "circle", "division", "subdivision")
+SCOPE_TYPES = ("network", "region", "zone", "circle", "division", "subdivision", "substation", "feeder", "asset")
+ORG_LEVELS = ("region", "zone", "circle", "division", "subdivision")
 DER_TYPES = ("solar_pv", "wind", "bess", "other_der")
 TRANSFORMER_TYPES = ("power_transformer", "distribution_transformer")
 RANGE_KEYS = ("15m", "1h", "6h", "12h", "24h", "7d", "30d", "90d")
@@ -61,7 +62,7 @@ class ReportDef:
     domain: str  # Grid | Network | Operations | Energy | AI & Assets
     description: str
     builder: Callable[["Ctx"], ReportOut]
-    scope_types: tuple[str, ...] = ("network", "zone", "circle", "division", "subdivision", "substation", "feeder")
+    scope_types: tuple[str, ...] = ("network", "region", "zone", "circle", "division", "subdivision", "substation", "feeder")
     options: list[dict] = field(default_factory=list)  # [{key,label,type:number|select|boolean|text,default,min,max,options?}]
     default_range: str = "7d"
     needs: tuple[str, ...] = ()  # informational: data sources used
@@ -137,7 +138,7 @@ class Ctx:
         return dict(zip(a.asset_id, a.name))
 
     def org(self) -> dict[int, dict[str, str]]:
-        """org_unit id → {zone, circle, division, subdivision: unit name} (ancestors by level)."""
+        """org_unit id → {region, zone, circle, division, subdivision: unit name} (ancestors by level)."""
         if self._org is None:
             rows = self.db.execute(text("SELECT id, name, level, parent_id FROM org_units")).all()
             by = {r.id: r for r in rows}
@@ -151,6 +152,11 @@ class Ctx:
                 out[r.id] = chain
             self._org = out
         return self._org
+
+    def region_of(self, org_unit_id: Any) -> Optional[str]:
+        if org_unit_id is None or (isinstance(org_unit_id, float) and math.isnan(org_unit_id)):
+            return None
+        return self.org().get(int(org_unit_id), {}).get("region")
 
     def zone_of(self, org_unit_id: Any) -> Optional[str]:
         if org_unit_id is None or (isinstance(org_unit_id, float) and math.isnan(org_unit_id)):
@@ -215,7 +221,8 @@ def build_ctx(db: Session, user: Optional[Principal], d: ReportDef, params: dict
             raise forbidden(f"{stype} '{sid}' is outside your data scope", "out_of_scope")
         where.append("a.org_unit_id = ANY(:unit_ids)")
         p["unit_ids"] = sorted(ids)
-        label = f"{stype.title()} {u.name}"
+        lvl = ORG_LEVEL_LABELS.get(stype, stype.title())
+        label = u.name if lvl.lower() in u.name.lower() else f"{lvl} {u.name}"
     elif stype in ("substation", "feeder", "asset"):
         row = db.execute(text("SELECT asset_id, name, org_unit_id, asset_type FROM assets WHERE asset_id = :i AND deleted_at IS NULL"), {"i": sid}).first()
         if row is None:

@@ -1,4 +1,4 @@
-"""Hierarchy tree: DISCOM → Zone → Circle → Division → Subdivision → Substation → (PTR/Bus/CB/ISO/Feeder/Cap-bank)
+"""Hierarchy tree: DISCOM → Region → Zone → Circle → Division → Subdivision → Substation → (PTR/Bus/CB/ISO/Feeder/Cap-bank)
 → Feeder → (DT/Switch/DER) → DT → (Meters/LT/Consumers), with rolled-up counts. Lazy: expand by depth/root."""
 from __future__ import annotations
 
@@ -57,8 +57,8 @@ def _unit_counts(db: Session) -> dict[int, dict[str, int]]:
 
 def _rollup(units: dict[int, OrgUnit], own: dict[int, dict[str, int]]) -> dict[int, dict[str, int]]:
     children: dict[int | None, list[int]] = {}
-    for u in units.values():
-        children.setdefault(u.parent_id, []).append(u.id)
+    for u in units.values():  # a scoped user's subtree root has its parent outside `units` -> treat it as a root (else its counts stay 0)
+        children.setdefault(u.parent_id if u.parent_id in units else None, []).append(u.id)
     total: dict[int, dict[str, int]] = {}
 
     def visit(uid: int) -> dict[str, int]:

@@ -130,6 +130,12 @@ def coverage(query: str, text: str) -> float:
         return 1.0
     have = {_stem(w) for w in re.findall(r"[a-z0-9&]+", text.lower())}
     return sum(1 for t in terms if t in have or any(h.startswith(t) or t.startswith(h) for h in have if len(h) > 3 and len(t) > 3)) / len(terms)
+def _min_coverage(query: str) -> float:
+    """Short questions must be covered (almost) completely: "what is the weather today" shares one word with a solar-forecast passage and is not answered by it."""
+    n = len({_stem(w) for w in re.findall(r"[a-z0-9&]+", query.lower()) if w not in _STOP and len(w) > 2})
+    return 1.0 if n <= 2 else 0.67 if n == 3 else 0.5
+
+
 @tool("kb.search", "read", ("knowledge:read", "ai:copilot"), "Search the utility knowledge base (SOPs, policies, KPI definitions, glossary) and any document attached to this chat; returns cited passages.",
       {"query": {"type": "string"}})
 def kb_search(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
@@ -141,7 +147,8 @@ def kb_search(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
     chat = [c.to_dict() for c in res.get("chat", [])]
     allc = chat + kb
     # relevance gate: BM25 always returns *something*; keep only passages that actually cover the question's content words
-    allc = [c for c in allc if coverage(q, f"{c['title']} {c.get('section') or ''} {c['snippet']}") >= 0.5]
+    need = _min_coverage(q)
+    allc = [c for c in allc if coverage(q, f"{c['title']} {c.get('section') or ''} {c['snippet']}") >= need]
     chat = [c for c in chat if c in allc]
     kb = [c for c in kb if c in allc]
     if not allc:
@@ -321,7 +328,9 @@ REPORT_KEYWORDS = [("grid_performance", ("grid performance", "grid report", "per
                    ("feeder_performance", ("feeder performance", "feeder report")), ("transformer_loading", ("transformer loading", "transformer report")),
                    ("load_flow", ("load flow", "loadflow", "power flow")), ("voltage_violation", ("voltage violation", "voltage report")), ("power_loss", ("power loss", "loss report", "losses report")),
                    ("outage", ("outage report", "outage")), ("energy_consumption", ("energy consumption", "consumption report", "energy report")), ("der_generation", ("der generation", "solar report", "generation report", "der report")),
-                   ("ai_insights", ("ai insights", "insights report")), ("asset_health", ("asset health", "health report"))]
+                   ("ai_insights", ("ai insights", "insights report")), ("asset_health", ("asset health", "health report")),
+                   # everyday names for the grid performance report (checked last so a specific report name always wins)
+                   ("grid_performance", ("daily operations", "operations report", "operational report", "daily report", "daily summary", "shift report", "morning report", "daily grid", "operations summary"))]
 
 
 def match_report(text: str) -> str | None:

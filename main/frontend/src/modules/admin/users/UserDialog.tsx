@@ -10,6 +10,7 @@ import { useApiQuery } from '@/hooks/useApi';
 import { toApiError } from '@/lib/http';
 import { useAuth } from '@/stores/auth';
 import { adminApi, useAdminMutation, type AdminRole, type AdminUser, type OrgUnit } from '../api';
+import { DEFAULT_LEVEL_LABELS, levelLabel, levelRank } from '@/lib/orgLevels';
 import { roleLabel } from '../lib/permissions';
 import { generatePassword, passwordHint, validateEmail, validateUsername } from '../lib/users';
 
@@ -36,14 +37,9 @@ const blank: Form = { username: '', fullName: '', email: '', password: '', roles
 
 type Errors = Partial<Record<keyof Form | 'form', string>>;
 
-const LEVEL_ORDER = ['discom', 'zone', 'circle', 'division', 'subdivision', 'substation'];
-/** Hierarchy order (DISCOM > zone > circle > division > ...), then by id — keeps `groupBy` headers contiguous. */
+/** Hierarchy order (DISCOM > region > zone > circle > division > ...), then by id — keeps `groupBy` headers contiguous. */
 const sortOrgUnits = (units: OrgUnit[]): OrgUnit[] =>
-  [...units].sort((a, b) => {
-    const ra = LEVEL_ORDER.indexOf(a.level);
-    const rb = LEVEL_ORDER.indexOf(b.level);
-    return (ra === -1 ? 99 : ra) - (rb === -1 ? 99 : rb) || a.level.localeCompare(b.level) || a.unit_id.localeCompare(b.unit_id, undefined, { numeric: true });
-  });
+  [...units].sort((a, b) => levelRank(a.level) - levelRank(b.level) || a.level.localeCompare(b.level) || a.unit_id.localeCompare(b.unit_id, undefined, { numeric: true }));
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
@@ -60,7 +56,8 @@ export function UserDialog({ open, user, roles, onClose, onSaved }: Props) {
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const units = useApiQuery<{ items: OrgUnit[] }>('/org-units', undefined, { enabled: open, retry: false, staleTime: 60_000 });
+  const units = useApiQuery<{ items: OrgUnit[]; level_labels?: Record<string, string> }>('/org-units', undefined, { enabled: open, retry: false, staleTime: 60_000 });
+  const labels = useMemo(() => ({ ...DEFAULT_LEVEL_LABELS, ...(units.data?.level_labels ?? {}) }), [units.data]);
   const unitOptions = useMemo(() => sortOrgUnits(units.data?.items ?? []), [units.data]);
 
   useEffect(() => {
@@ -248,7 +245,7 @@ export function UserDialog({ open, user, roles, onClose, onSaved }: Props) {
               value={scopeValue}
               onChange={(_, v) => set('scope', v ? v.unit_id : null)}
               getOptionLabel={unitLabel}
-              groupBy={(u) => u.level.charAt(0).toUpperCase() + u.level.slice(1)}
+              groupBy={(u) => levelLabel(u.level, labels)}
               isOptionEqualToValue={(a, b) => a.unit_id === b.unit_id}
               noOptionsText="No org units defined yet"
               renderInput={(p) => (

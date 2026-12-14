@@ -21,7 +21,7 @@ def test_bulk_upsert_loads_network_and_is_idempotent(client, auth, clean_network
     n_assets = len(payload["assets"])
     assert first["assets"]["inserted"] == n_assets and first["assets"]["errors"] == []
     assert first["connections"]["inserted"] == len(payload["connections"]) and first["connections"]["errors"] == []
-    assert first["consumers"]["inserted"] == 4 and first["org_units"]["inserted"] == 9
+    assert first["consumers"]["inserted"] == 4 and first["org_units"]["inserted"] == 10
     # same payload again: nothing inserted, everything skipped, no duplicates
     second = client.post(f"{API}/assets/bulk-upsert", json=payload, headers=auth["sysadmin"]).json()
     assert second["assets"]["inserted"] == 0 and second["assets"]["updated"] == 0 and second["assets"]["skipped"] == n_assets
@@ -221,5 +221,5 @@ def test_consumers_listing(client, auth, net):
 def test_asset_detail_has_connectivity_and_org_path(client, auth, net):
     d = client.get(f"{API}/assets/DT-0001", headers=auth["viewer"]).json()
     assert [u["asset_id"] for u in d["upstream"]] == ["FDR-SS01-01"] and [x["asset_id"] for x in d["downstream"]] == ["MTR-000001"]
-    assert [o["unit_id"] for o in d["org_path"]] == ["DISCOM-01", "Z1", "Z1-C1", "Z1-C1-D1", "Z1-C1-D1-S1"]
+    assert [o["unit_id"] for o in d["org_path"]] == ["DISCOM-01", "R1", "Z1", "Z1-C1", "Z1-C1-D1", "Z1-C1-D1-S1"]
     assert d["contained_counts"] == {"smart_meter": 1} and d["consumer_count"] == 1 and d["latest_telemetry"] is None

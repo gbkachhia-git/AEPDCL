@@ -81,7 +81,7 @@ def test_d1_gis_live_overlays(operator: Api):
     dts = operator.j("/gis/features?layer=distribution_transformers")["features"]
     assert len(dts) == 200
     lon, lat = dts[0]["geometry"]["coordinates"]
-    assert 72.0 < lon < 73.2 and 22.5 < lat < 23.5, "coordinates must lie around Ahmedabad"
+    assert 73.3 < lon < 74.4 and 18.0 < lat < 19.1, "coordinates must lie around Pune (18.52 N, 73.86 E)"
     assert all(f["properties"].get("loading_pct") is not None for f in dts)
 
 

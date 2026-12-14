@@ -62,7 +62,8 @@ export const useGis = create<GisState>()((set, get) => {
     opacity: saved.opacity ?? 1,
     colourBy: saved.colourBy ?? 'status',
     layerPanelOpen: saved.layerPanelOpen ?? true,
-    legendOpen: saved.legendOpen ?? true,
+    // on laptop-width screens the open legend + layer panel hide most of the map; start collapsed there (user choice is persisted)
+    legendOpen: saved.legendOpen ?? (typeof window === 'undefined' || window.innerWidth >= 1600),
     showTrace: saved.showTrace ?? true,
     initialised: false,
     selectedId: null,

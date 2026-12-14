@@ -13,7 +13,7 @@ export function OverviewTab() {
   const range = useAnalyticsRange();
   const [scope, setScope] = useState('network');
   const [depth, setDepth] = useState('auto');
-  const [group, setGroup] = useState<'zone' | 'circle' | 'division'>('zone');
+  const [group, setGroup] = useState<'region' | 'zone' | 'circle' | 'division'>('zone');
   const sum = useApiQuery<LossSummary>('/analytics/losses/summary', { ...range, scope }, { refetchInterval: 60_000 });
   const sk = useApiQuery<SankeyData>('/analytics/losses/sankey', { ...range, scope, ...(depth !== 'auto' ? { depth } : {}) });
   const tr = useApiQuery<LossTrend>('/analytics/losses/trend', range);
@@ -104,7 +104,7 @@ export function OverviewTab() {
         <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 1 }}>
           <Typography variant="subtitle2" sx={{ flex: 1 }}>Loss by region</Typography>
           <TextField select size="small" label="Group by" value={group} onChange={(e) => setGroup(e.target.value as typeof group)} sx={{ width: 150 }}>
-            <MenuItem value="zone">Zone</MenuItem><MenuItem value="circle">Circle</MenuItem><MenuItem value="division">Division</MenuItem>
+            <MenuItem value="region">Region</MenuItem><MenuItem value="zone">Zone</MenuItem><MenuItem value="circle">Circle</MenuItem><MenuItem value="division">Division</MenuItem>
           </TextField>
         </Stack>
         <Box sx={{ overflowX: 'auto' }}>

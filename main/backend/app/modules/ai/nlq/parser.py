@@ -33,11 +33,11 @@ class ParseResult:
 
 _NUMW = "|".join(NUM_WORDS)
 _ID_RE = re.compile(r"\b(ss\d+|fdr-[a-z0-9-]+|dt-\d+|mtr-\d+|ptr-[a-z0-9-]+|sol-\d+|bess-\d+)\b", re.I)
-_ORG_RE = re.compile(rf"\b(zone|circle|division|subdivision|sub-division)s?\s*[-:#]?\s*(\d+|{_NUMW})\b", re.I)
+_ORG_RE = re.compile(rf"\b(region|zone|circle|division|subdivision|sub-division)s?\s*[-:#]?\s*(\d+|{_NUMW})\b", re.I)
 _ZCODE_RE = re.compile(r"\b(z\d+(?:-c\d+(?:-d\d+(?:-s\d+)?)?)?)\b", re.I)
 _SUBST_NUM_RE = re.compile(rf"\b(?:substation|sub-station|sub station|ss)s?\s*(?:no\.?|number|#)?\s*(\d+|{_NUMW})\b", re.I)
 _CHART_RE = re.compile(r"\b(bar|line|pie|donut|doughnut|area|column)\s*(?:chart|graph|plot)?\b|\b(chart|graph|plot|visuali[sz]e|visuali[sz]ation)\b|\b(as a table|in a table|table)\b", re.I)
-_GROUP_RE = re.compile(r"\b(?:by|per|each|wise|group(?:ed)? by|broken down by|split by)\s+(?:the\s+)?(substation|zone|feeder|hour|day|category|severity|state|status|type|tariff)s?\b|\b(substation|zone|feeder|category|severity)[- ]wise\b", re.I)
+_GROUP_RE = re.compile(r"\b(?:by|per|each|wise|group(?:ed)? by|broken down by|split by)\s+(?:the\s+)?(substation|region|zone|feeder|hour|day|category|severity|state|status|type|tariff)s?\b|\b(substation|region|zone|feeder|category|severity)[- ]wise\b", re.I)
 _CMP_RE = re.compile(r"\b(compare|comparison|versus|vs\.?|against|relative to|difference|change)\b", re.I)
 _BASE_RE = re.compile(r"\b(?:with|to|against|vs\.?|versus|and|than)\s+(?:the\s+)?(yesterday|last week|last month|previous month|previous period|previous day|same time yesterday|the day before)\b", re.I)
 _FOLLOW_CUE = re.compile(
@@ -52,6 +52,11 @@ _MIN_RE = re.compile(r"\b(minimum|min)\b", re.I)
 _SUM_RE = re.compile(r"\b(total|sum|combined)\b", re.I)
 _LIST_RE = re.compile(r"\b(list|show|display|give|find|identify|which|what)\b", re.I)
 _COUNT_RE = re.compile(r"\b(how many|number of|count(?: of)?|total number)\b", re.I)
+# "How many consumers lost supply?" / "customers without power" / "affected consumers": consumers behind de-energised transformers (outage records)
+_LOST_RE = re.compile(r"\b(?:lost|lose|losing|without|no|out of|cut off from|deprived of)\s+(?:the\s+|their\s+)?(?:power|supply|electricity)\b|\b(?:affected|interrupted|de-?energi[sz]ed)\b|\bin the dark\b|\bpower cuts?\b", re.I)
+# singular superlative ("the transformer with the lowest voltage", "which feeder has the highest loading") asks for ONE asset
+_SINGULAR_RE = re.compile(r"\b(?:the|which|what(?:'s| is)(?: the)?)\s+(?:\w+\s+)?(?:feeder|transformer|dt|substation|meter|asset|bus)\s+(?:with|having|that has|has|is)\s+(?:the\s+)?(?:highest|lowest|maximum|minimum|most|least|worst|best|greatest|smallest|largest|biggest)\b", re.I)
+_CONSUMER_WORD_RE = re.compile(r"\b(consumers?|customers?|households?|homes?|connections?)\b", re.I)
 
 
 def _norm(t: str) -> str:
@@ -95,6 +100,8 @@ class Slots:
     event_word: bool = False
     clear_filters: bool = False
     unresolved: list[str] = field(default_factory=list)  # things the user named that do not exist
+    unresolved_msgs: list[str] = field(default_factory=list)  # human explanation of what exists instead
+    ambiguous: list[dict[str, Any]] = field(default_factory=list)  # [{message, options}] org names matching several units
 
 
 def extract_slots(text: str, resolver: Resolver | None) -> Slots:
@@ -116,18 +123,29 @@ def extract_slots(text: str, resolver: Resolver | None) -> Slots:
             continue
         found = resolver.org_unit(level, str(int(n))) if resolver else None
         if found:
-            s.org.append({**found, "level": level})
+            s.org.append({**found, "level": found.get("level") or level})
         else:
             s.unresolved.append(f"{level} {int(n)}")
+            msg = getattr(resolver, "org_message", None)
+            if callable(msg):
+                s.unresolved_msgs.append(msg(level, str(int(n))))
     for m in _ZCODE_RE.finditer(t):
         code = m.group(1).upper()
         found = resolver.org_unit("code", code) if resolver else None
         if found and all(o["unit_id"] != found["unit_id"] for o in s.org):
             s.org.append({**found, "level": found.get("level")})
             spans.append(m.span())
-    if resolver and not s.org:
+    if resolver:  # names ("Pune Zone", "in Baramati", "Rastapeth Urban Circle") — merged with ordinals/codes found above
         for o in resolver.org_by_name(t):
-            s.org.append(o)
+            if all(x["unit_id"] != o["unit_id"] for x in s.org):
+                s.org.append(o)
+        probs = getattr(resolver, "org_problems", None)
+        for p in (probs() if callable(probs) else []):
+            if p.get("status") == "ambiguous":
+                s.ambiguous.append({"message": p["message"], "options": p.get("options") or []})
+            else:
+                s.unresolved.append(p["query"])
+                s.unresolved_msgs.append(p["message"])
     # substation numbers ("substation 3")
     for m in _SUBST_NUM_RE.finditer(t):
         spans.append(m.span())
@@ -259,7 +277,7 @@ def extract_slots(text: str, resolver: Resolver | None) -> Slots:
         s.compare_kind, s.time = "yesterday", None
     s.pronoun = bool(_PRONOUN.search(t))
     s.event_word = bool(re.search(_EVENT_WORDS, t))
-    s.clear_filters = bool(re.search(r"\b(remove|clear|reset|drop)\b.{0,20}\bfilters?\b|\ball zones\b|\bwithout (?:the )?filter", t))
+    s.clear_filters = bool(re.search(r"\b(remove|clear|reset|drop)\b.{0,20}\bfilters?\b|\ball (?:zones|regions|circles|divisions)\b|\bwithout (?:the )?filter", t))
     return s
 
 
@@ -276,10 +294,23 @@ HELP_EXAMPLES = [
 ]
 
 
+def _org_filter(o: dict[str, Any]) -> dict[str, Any]:
+    f = {"field": "org", "op": "=", "value": o["unit_id"], "level": o.get("level"), "label": f"in {o.get('name') or o['unit_id']}"}
+    if o.get("covers_scope"):
+        f["covers_scope"] = True
+    return f
+
+
+def _org_note(o: dict[str, Any]) -> str | None:
+    """"Zone 1 = Pune Zone": show which real unit an ordinal alias was taken for."""
+    a = o.get("alias")
+    return f"{a} = {o.get('name') or o['unit_id']}" if a and a.lower() != (o.get("name") or "").lower() else None
+
+
 def _filters_from(s: Slots) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for o in s.org:
-        out.append({"field": "org", "op": "=", "value": o["unit_id"], "level": o.get("level"), "label": f"in {o.get('name') or o['unit_id']}"})
+        out.append(_org_filter(o))
     if s.substations:
         out.append({"field": "substation", "op": "in", "value": s.substations, "label": "substation " + ", ".join(s.substations)})
     return out
@@ -294,10 +325,27 @@ def _intent(s: Slots, entity: str) -> str:
 
 
 def plan(text: str, prev: QueryState | None, resolver: Resolver | None, prev_ids: list[str] | None = None) -> ParseResult:
+    """Plan a question; a clearly misspelt vocabulary word ("feders", "overloded") is corrected first and the correction is shown in the notes."""
+    from .typos import fix, note
+
+    fixed, fixes = fix(_norm(text))
+    pr = _plan(fixed if fixes else text, prev, resolver, prev_ids)
+    if fixes and pr.state is not None:
+        pr.state.notes.insert(0, note(fixes))
+    return pr
+
+
+def _plan(text: str, prev: QueryState | None, resolver: Resolver | None, prev_ids: list[str] | None = None) -> ParseResult:
     t = _norm(text)
     if not t:
         return ParseResult(None, False, clarification={"message": "Please type a question.", "options": HELP_EXAMPLES[:4]})
     s = extract_slots(t, resolver)
+    if s.ambiguous:
+        return ParseResult(None, False, clarification={"message": " ".join(a["message"] for a in s.ambiguous),
+                                                       "options": [o for a in s.ambiguous for o in a["options"]][:6] or HELP_EXAMPLES[:4]})
+    if s.unresolved and not (s.org or s.substations or s.ids):
+        return ParseResult(None, False, clarification={"message": " ".join(dict.fromkeys(s.unresolved_msgs)) if s.unresolved_msgs else f"I could not find {', '.join(s.unresolved)} in the network.",
+                                                       "options": HELP_EXAMPLES[:4]})
     low = t.lower()
     stale_q = bool(_STALE_RE.search(low))
     s._text_stale = stale_q  # type: ignore[attr-defined]
@@ -308,20 +356,35 @@ def plan(text: str, prev: QueryState | None, resolver: Resolver | None, prev_ids
         has_cue = bool(_FOLLOW_CUE.match(low)) or bool(s.pronoun and not s.entity)
         same_entity = s.entity is None or s.entity == prev.entity or (s.entity in ("transformer",) and prev.entity in ("distribution_transformer", "power_transformer"))
         fresh_markers = bool(_COUNT_RE.search(low)) or bool(re.search(r"\b(show|list|display|find|identify)\s+(me\s+)?(all|the)\s+\w+", low) and s.entity and s.entity != prev.entity)
-        if s.entity is None and (has_cue or s.org or s.chart or s.limit or s.threshold or s.metric or s.compare_kind or s.time or s.group_by or s.substations):
+        # a complete new request that names a DIFFERENT measurement ("Show energy consumption of Zone 1 for the last 7 days" after a loading
+        # ranking) starts a fresh query instead of inheriting the previous limit / threshold / chart
+        fresh_metric = bool(re.match(r"^(?:please\s+)?(?:show|list|display|give|find|what|which|how)\b", low)) and bool(s.metric) and s.metric != prev.metric \
+            and not s.pronoun and not has_cue
+        if s.entity is None and not fresh_metric and (has_cue or s.org or s.chart or s.limit or s.threshold or s.metric or s.compare_kind or s.time or s.group_by or s.substations):
             followup = True
         elif has_cue and same_entity and not fresh_markers:
             followup = True
     if followup and prev is not None:
         return _merge(prev, s, prev_ids or [], resolver)
 
-    if s.unresolved and not (s.org or s.substations or s.ids):
-        return ParseResult(None, False, clarification={"message": f"I could not find {', '.join(s.unresolved)} in the network.", "options": HELP_EXAMPLES[:4]})
-    return _new_state(s, low, stale_q, resolver)
+    pr = _new_state(s, low, stale_q, resolver)
+    if pr.state is not None:  # some builders return early: always say which unit an alias / bare name was taken for
+        for o in s.org:
+            for n in (_org_note(o), o.get("note")):
+                if n and n not in pr.state.notes:
+                    pr.state.notes.append(n)
+    return pr
 
 
 def _new_state(s: Slots, low: str, stale_q: bool, resolver: Resolver | None) -> ParseResult:
     st = QueryState()
+    if _LOST_RE.search(low) and _CONSUMER_WORD_RE.search(low) and not s.ids:
+        st.intent, st.entity = "affected_consumers", "consumer"
+        st.filters = _filters_from(s)
+        st.time = s.time or {"kind": "latest"}
+        st.limit = s.limit
+        st.chart = s.chart if s.chart not in (None, "auto") else None
+        return ParseResult(st, True)
     entity = s.entity
     notes: list[str] = []
     # explicit ids imply the entity type when none was named
@@ -501,6 +564,8 @@ def _new_state(s: Slots, low: str, stale_q: bool, resolver: Resolver | None) -> 
         else:
             st.threshold = {"op": ">", "value": 100.0, "unit": "%"}
             notes.append("'Overloaded' means loading above 100 % of rating.")
+    if st.intent == "rank" and not st.limit and s.order is not None and _SINGULAR_RE.search(low):
+        st.limit = 1
     if st.intent == "rank" and not st.limit:
         if st.threshold or s.org or s.substations:
             st.intent = "list"
@@ -508,6 +573,10 @@ def _new_state(s: Slots, low: str, stale_q: bool, resolver: Resolver | None) -> 
             st.limit = 10
         else:  # "what is the loading of the feeders" -> the whole list (capped)
             st.intent, st.limit = "list", 50
+    for o in s.org:
+        for n in (_org_note(o), o.get("note")):
+            if n and n not in notes:
+                notes.append(n)
     st.notes = notes
     return ParseResult(st, True)
 
@@ -536,8 +605,11 @@ def _merge(prev: QueryState, s: Slots, prev_ids: list[str], resolver: Resolver |
         st.filters, st.ids = [], []
         changes.append("removed all filters")
     for o in s.org:
-        st.set_filter({"field": "org", "op": "=", "value": o["unit_id"], "level": o.get("level"), "label": f"in {o.get('name') or o['unit_id']}"})
-        changes.append(f"added filter: {o.get('name') or o['unit_id']}")
+        st.set_filter(_org_filter(o))
+        changes.append(f"added filter: {_org_note(o) or o.get('name') or o['unit_id']}")
+        for n in (_org_note(o), o.get("note")):
+            if n and n not in st.notes:
+                st.notes.append(n)
     if s.substations:
         st.set_filter({"field": "substation", "op": "in", "value": s.substations, "label": "substation " + ", ".join(s.substations)})
         changes.append("filtered to substation " + ", ".join(s.substations))

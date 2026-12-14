@@ -51,7 +51,7 @@ def _ref(net: Net, aid: str) -> dict:
 def scope_series(db: Session, net: Net, scope: str, field: str, t0: datetime, t1: datetime) -> tuple[pd.Series, dict]:
     """Hourly series of `field` for an asset id or a scope ('network', 'zone:Z1', 'substation:SS01'). Sums P/Q/S over assets, means others."""
     sc = scope_assets(net, scope)
-    if sc["kind"] in ("network", "zone", "circle", "division", "substation") and sc["substations"]:
+    if sc["kind"] in ("network", "region", "zone", "circle", "division", "substation") and sc["substations"]:
         types, ids, label = ("substation",), list(sc["substations"]), sc["name"]
         agg = "sum" if field in ("p_kw", "q_kvar", "s_kva") else "mean"
     elif scope in net.assets:

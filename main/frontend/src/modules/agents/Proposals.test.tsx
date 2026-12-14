@@ -70,7 +70,7 @@ describe('ProposalCard governance in the UI', () => {
     expect(await screen.findByText('Open SW-FDR-SS01-02-03')).toBeInTheDocument();
     expect(screen.getByText('Close CB-SS01-02')).toBeInTheDocument();
     expect(screen.getByText(/Publish "restoration_plan" to OMS \+ SCADA/)).toBeInTheDocument();
-    expect(screen.getByText('Predicted min voltage PU')).toBeInTheDocument();
+    expect(screen.getByText('Predicted min voltage (pu)')).toBeInTheDocument();
     expect(screen.getByText(/Verification after execution/)).toHaveTextContent('DT-0003, DT-0004');
   });
 

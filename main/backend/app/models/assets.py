@@ -15,7 +15,7 @@ class OrgUnit(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     unit_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(255))
-    level: Mapped[str] = mapped_column(String(16), index=True)  # discom|zone|circle|division|subdivision
+    level: Mapped[str] = mapped_column(String(16), index=True)  # discom|region|zone|circle|division|subdivision
     parent_id: Mapped[Optional[int]] = mapped_column(ForeignKey("org_units.id", ondelete="SET NULL"), index=True)
     attrs: Mapped[Optional[Any]] = mapped_column(JSONType)
 

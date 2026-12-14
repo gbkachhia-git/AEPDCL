@@ -121,11 +121,13 @@ export function WindowBanner({ window, warnings, cache, extra }: { window?: Wind
 }
 
 export function ScopeSelect({ value, onChange, label = 'Scope' }: { value: string; onChange: (v: string) => void; label?: string }) {
+  const regionsQ = useApiQuery<{ items: RegionRow[] }>('/analytics/losses/regions', { group_by: 'region' }, { staleTime: 120_000 });
   const zones = useApiQuery<{ items: RegionRow[] }>('/analytics/losses/regions', { group_by: 'zone' }, { staleTime: 120_000 });
   const subs = useApiQuery<{ items: { id: string; name: string | null }[] }>('/analytics/losses/ranking', { level: 'substation', page_size: 100, sort: 'id' }, { staleTime: 120_000 });
   return (
     <TextField select size="small" label={label} value={value} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 200 }}>
       <MenuItem value="network">Whole network</MenuItem>
+      {(regionsQ.data?.items ?? []).filter((r) => r.id !== 'unassigned').map((r) => <MenuItem key={r.id} value={`region:${r.id}`}>{r.name} (region)</MenuItem>)}
       {(zones.data?.items ?? []).map((z) => <MenuItem key={z.id} value={`zone:${z.id}`}>{z.name}</MenuItem>)}
       {(subs.data?.items ?? []).map((s) => <MenuItem key={s.id} value={`substation:${s.id}`}>{s.name ?? s.id}</MenuItem>)}
     </TextField>

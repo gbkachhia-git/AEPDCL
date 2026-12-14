@@ -57,7 +57,7 @@ class Net:
         return (r or {}).get("name") or asset_id
 
     def region(self, substation_id: str, level: str = "zone") -> tuple[Optional[str], Optional[str]]:
-        """(unit_id, display name) of the substation's zone / circle / division."""
+        """(unit_id, display name) of the substation's region / zone / circle / division."""
         uid = self.attrs(substation_id).get(level)
         if uid is None:
             return None, None
@@ -86,6 +86,7 @@ def _row(a: Asset) -> dict:
             "commissioned_on": a.commissioned_on}
 
 
+_GEO_LEVELS = ("region", "zone", "circle", "division")
 _cache: dict[str, tuple[float, Net]] = {}
 _lock = threading.Lock()
 TTL_S = 30.0
@@ -156,18 +157,41 @@ def load_net(db: Session, user: Optional[Principal] = None, *, use_cache: bool =
                 est += 1
     if est:
         net.warnings.append(f"{est} line sections had no conductor edge in the registry; impedance taken from feeder/DT nameplate attributes.")
-    for u in db.scalars(select(OrgUnit)):
-        net.org[u.unit_id] = {"name": u.name, "level": u.level}
+    units = list(db.scalars(select(OrgUnit)))
+    by_pk = {u.id: u for u in units}
+    for u in units:
+        net.org[u.unit_id] = {"name": u.name, "level": u.level, "parent": by_pk[u.parent_id].unit_id if u.parent_id in by_pk else None}
+    _fill_org_levels(net, by_pk)
     with _lock:
         _cache[key] = (now, net)
     return net
+
+
+def _fill_org_levels(net: Net, by_pk: dict) -> None:
+    """Substations/feeders carry `attrs.{region,zone,circle,division}` from the GIS sync; fill any missing level from the org tree
+    (asset.org_unit_id → ancestors) so scopes keep working for data synced before the Region level existed or entered by hand."""
+    for r in net.assets.values():
+        if r["asset_type"] not in ("substation", "feeder"):
+            continue
+        at = r.get("attrs") or {}
+        if all(at.get(lv) for lv in _GEO_LEVELS):
+            continue
+        ou = r.get("org_unit_id") or (net.assets.get(r.get("substation_id") or "", {}) or {}).get("org_unit_id")
+        chain: dict[str, str] = {}
+        cur, guard = by_pk.get(ou), 0
+        while cur is not None and guard < 12:
+            chain.setdefault(cur.level, cur.unit_id)
+            cur, guard = by_pk.get(cur.parent_id), guard + 1
+        add = {lv: chain[lv] for lv in _GEO_LEVELS if not at.get(lv) and lv in chain}
+        if add:
+            r["attrs"] = {**at, **add}
 
 
 # ---------------------------------------------------------------------------------------------------- scope helpers
 def scope_assets(net: Net, scope: Optional[str]) -> dict:
     """Resolve a scope string to the substations/feeders it covers.
 
-    scope: None|'network' · 'zone:Z1' / 'circle:…' / 'division:…' · 'substation:SS01' · 'feeder:FDR-…'  (bare asset ids accepted)."""
+    scope: None|'network' · 'region:R1' / 'zone:Z1' / 'circle:…' / 'division:…' · 'substation:SS01' · 'feeder:FDR-…'  (bare asset ids accepted)."""
     if not scope or scope == "network":
         return {"kind": "network", "id": "NETWORK", "name": "Network", "substations": list(net.substations)}
     kind, _, val = scope.partition(":")
@@ -176,7 +200,7 @@ def scope_assets(net: Net, scope: Optional[str]) -> dict:
         r = net.assets.get(val)
         kind = (r or {}).get("asset_type", "unknown")
         kind = {"substation": "substation", "feeder": "feeder"}.get(kind, kind)
-    if kind in ("zone", "circle", "division"):
+    if kind in _GEO_LEVELS:
         subs = [s for s in net.substations if net.attrs(s).get(kind) == val]
         return {"kind": kind, "id": val, "name": (net.org.get(val) or {}).get("name") or val, "substations": subs}
     if kind == "substation" and val in net.assets and net.assets[val]["asset_type"] == "substation":

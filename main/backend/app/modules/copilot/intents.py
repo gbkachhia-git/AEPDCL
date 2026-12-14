@@ -13,7 +13,7 @@ from typing import Any
 from app.modules.copilot.t_ops import match_report
 
 ASSET_RE = re.compile(r"\b(DT-\d{3,5}|PTR-SS\d{2}-\d|FDR-SS\d{2}-\d{2}|SS\d{2}|MTR-\d{3,6}|SOL-\d{2}|BESS-\d{2})\b", re.I)
-ZONE_RE = re.compile(r"\bzone\s*[-:#]?\s*(\d+|one|two|three|four)\b", re.I)
+ZONE_RE = re.compile(r"\b(zone|region|circle)\s*[-:#]?\s*(\d+|one|two|three|four)\b", re.I)
 _NUMW = {"one": "1", "two": "2", "three": "3", "four": "4"}
 PCT_RE = re.compile(r"(?:above|over|exceed(?:ing|s|ed)?|more than|greater than|higher than|beyond|>=?)\s*(\d{2,3}(?:\.\d+)?)\b\s*(?:%|percent|per cent)?(?!\s*(?:kva|kw|mw|mva|kv|v|a|hz))", re.I)
 TOPN_RE = re.compile(r"\b(?:top|first|bottom|worst|best)\s*(\d{1,3})\b", re.I)
@@ -35,18 +35,41 @@ def asset_ids(text: str) -> list[str]:
     return list(dict.fromkeys(m.group(1).upper() for m in ASSET_RE.finditer(text)))
 
 
-def zone_of(text: str) -> str | None:
+_IDX_CACHE: dict[int, Any] = {}
+
+
+def zone_of(text: str, orgs: list[dict[str, Any]] | None = None) -> str | None:
+    """The org unit the user named: by name ("Pune Zone", "in Baramati", "Rastapeth Urban Circle"), by ordinal ("Zone 1", "Region 1",
+    "Circle 3" = Nth unit of the level by unit_id) or unit id. With `orgs` (unit dicts) the mention is resolved against the live
+    hierarchy; an unresolvable mention is passed on as typed so the tool can answer "not found" honestly."""
+    if orgs:
+        from app.modules.assets.orgref import OrgIndex
+
+        key = hash(tuple((u["unit_id"], u["name"], u["level"]) for u in orgs))
+        idx = _IDX_CACHE.get(key)
+        if idx is None:
+            _IDX_CACHE.clear()
+            idx = _IDX_CACHE[key] = OrgIndex(orgs)
+        found, problems = idx.find_in_text(text)
+        if found:
+            return idx.ref_for_filter(found[0].unit)
+        if problems:
+            return " ".join(w.capitalize() for w in problems[0].query.split())
+        return None
     m = ZONE_RE.search(text)
-    return ("Zone " + _NUMW.get(m.group(1).lower(), m.group(1))) if m else None
+    return (m.group(1).capitalize() + " " + _NUMW.get(m.group(2).lower(), m.group(2))) if m else None
 
 
-def route(message: str, state: dict[str, Any] | None) -> Intent:  # noqa: C901 — one flat, ordered rule list is the clearest form
+def route(message: str, state: dict[str, Any] | None, orgs: list[dict[str, Any]] | None = None) -> Intent:  # noqa: C901 — one flat, ordered rule list is the clearest form
     state = state or {}
     text = " ".join((message or "").split())
+    from app.modules.ai.nlq.typos import fix  # misspelt vocabulary words ("Wich feders are overloded") are corrected before routing
+
+    text = fix(text, protect={w for o in (orgs or []) for w in re.findall(r"[a-z]+", str(o.get("name", "")).lower())})[0]
     low = text.lower()
     last = state.get("last") or {}
     ids = asset_ids(text)
-    zone = zone_of(text)
+    zone = zone_of(text, orgs)
 
     if not low:
         return Intent("clarify", reason="empty")
@@ -232,7 +255,7 @@ def _days(low: str, default: int) -> int:
 
 
 def _range(low: str) -> str:
-    return "7d" if re.search(r"\b(week|7 ?d)\b", low) else "30d" if re.search(r"\b(month|30 ?d)\b", low) else "24h" if re.search(r"\b(today|24 ?h|day)\b", low) else "7d"
+    return "7d" if re.search(r"\b(week|7 ?d)\b", low) else "30d" if re.search(r"\b(month|30 ?d)\b", low) else "24h" if re.search(r"\b(today|24 ?h|day|daily)\b", low) else "7d"
 
 
 def _fmt(low: str) -> str:

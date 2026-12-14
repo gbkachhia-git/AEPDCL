@@ -63,27 +63,68 @@ def volt_class(v: float | None, vt: dict[str, Any]) -> str:
     return "normal"
 
 
-def zone_map(db) -> dict[int, dict[str, str]]:
-    """org_unit_id -> {zone_id, zone}  (walks parents until level 'zone')."""
+def zone_map(db) -> dict[int, dict[str, Any]]:
+    """org_unit_id -> {zone_id, zone, chain}.
+
+    `chain` = the unit itself and every ancestor (region, zone, circle, division …) with its normalised name, level and ordinal alias, so a
+    filter "Zone 1" / "Pune Zone" / "Region 1" / "Rastapeth Urban Circle" matches any asset below that unit. `zone`/`zone_id` stay the
+    asset's zone (None for units above the zone level)."""
+    from app.modules.assets.orgref import OrgIndex, _core_words, norm
+
     rows = db.execute(text("SELECT id, unit_id, name, level, parent_id FROM org_units")).mappings().all()
     by_id = {r["id"]: r for r in rows}
-    out: dict[int, dict[str, str]] = {}
+    idx = OrgIndex([dict(r) for r in rows])
+    ent: dict[int, dict[str, Any]] = {}
     for r in rows:
-        cur, hops = r, 0
-        while cur is not None and cur["level"] != "zone" and hops < 8:
+        n = norm(r["name"])
+        a = idx.alias_of(dict(r)) if r["level"] != "discom" else None
+        ent[r["id"]] = {"unit_id": r["unit_id"], "name_norm": n, "core": _core_words(n), "level": r["level"], "alias_norm": norm(a) if a else None}
+    out: dict[int, dict[str, Any]] = {}
+    for r in rows:
+        chain, zone, cur, hops = [], None, r, 0
+        while cur is not None and hops < 10:
+            chain.append(ent[cur["id"]])
+            if cur["level"] == "zone" and zone is None:
+                zone = cur
             cur, hops = by_id.get(cur["parent_id"]), hops + 1
-        if cur is not None and cur["level"] == "zone":
-            out[r["id"]] = {"zone_id": cur["unit_id"], "zone": cur["name"]}
+        out[r["id"]] = {"zone_id": zone["unit_id"] if zone else None, "zone": zone["name"] if zone else None, "chain": chain}
     return out
 
 
-def zone_match(zone_q: str | None, z: dict[str, str] | None) -> bool:
+def zone_match(zone_q: str | None, z: dict[str, Any] | None) -> bool:
+    """True when the asset's org unit is, or lies below, the unit the user named (id, name, ordinal alias "Zone 1", name without level word)."""
+    from app.modules.assets.orgref import _core_words, _level_hint, norm
+
     if not zone_q:
         return True
     if not z:
         return False
-    q = zone_q.strip().lower()
-    return q in (z["zone_id"].lower(), z["zone"].lower()) or z["zone"].lower().startswith(q) or (q.isdigit() and f"zone {q}" in z["zone"].lower())
+    raw = zone_q.strip().lower()
+    qn = norm(zone_q)
+    core, hint = _core_words(qn), _level_hint(qn)
+    for e in z.get("chain") or []:
+        if raw == e["unit_id"].lower() or qn == e["name_norm"] or qn == e.get("alias_norm") or (core and e["core"] == core and (hint is None or hint == e["level"])):
+            return True
+    zn, zid = (z.get("zone") or "").lower(), (z.get("zone_id") or "").lower()
+    return bool(zn) and (raw in (zid, zn) or zn.startswith(raw) or (raw.isdigit() and f"zone {raw}" in zn))
+
+
+def resolve_zone_arg(ctx: ToolContext, a: dict[str, Any]) -> ToolResult | None:
+    """Validate the org-unit argument (`zone`: a name, id or ordinal such as "Zone 1" / "Pune Zone" / "in Baramati" / "Region 1").
+
+    Unknown or ambiguous → an honest "not found" ToolResult (the caller returns it). Known → `a["zone"]` is rewritten to the unit's
+    canonical name so the answer reads "… in Pune Zone"."""
+    q = a.get("zone")
+    if not q:
+        return None
+    from app.modules.assets.orgref import load_index
+
+    idx = load_index(ctx.db)
+    r = idx.resolve(str(q))
+    if r.status != "found":
+        return ToolResult(status="empty", summary=r.message or f"I could not find an organisation unit named '{q}'.", sources=["org_units"])
+    a["zone"] = idx.ref_for_filter(r.unit)
+    return None
 
 
 def live_rows(ctx: ToolContext, types: tuple[str, ...] | list[str]) -> list[dict[str, Any]]:
@@ -172,6 +213,8 @@ def transformer_loading(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
     kind = a.get("kind") or "all"
     types = {"all": TRANSFORMER_TYPES, "distribution": ("distribution_transformer",), "power": ("power_transformer",)}.get(kind, TRANSFORMER_TYPES)
     wall = datetime.now(timezone.utc)
+    if (bad := resolve_zone_arg(ctx, a)) is not None:
+        return bad
     zm = zone_map(ctx.db)
     rows = [r for r in live_rows(ctx, types) if zone_match(a.get("zone"), zm.get(r["org_unit_id"]))]
     excluded_stale = sum(1 for r in rows if r["ts"] is not None and is_stale(r, wall))
@@ -220,6 +263,8 @@ def voltage_violations(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
     vt = th["voltage"]
     direction = a.get("direction") or "any"
     wall = datetime.now(timezone.utc)
+    if (bad := resolve_zone_arg(ctx, a)) is not None:
+        return bad
     zm = zone_map(ctx.db)
     types = ("substation", "feeder", "distribution_transformer", "smart_meter")
     rows = [r for r in live_rows(ctx, types) if zone_match(a.get("zone"), zm.get(r["org_unit_id"]))]
@@ -276,6 +321,8 @@ def voltage_violations(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
 @tool("grid.communication", "read", DASH, "Assets that are not communicating (silent longer than the stale limit, comm_ok=false, or never reported), grouped by substation.", {"zone": {"type": "string"}})
 def communication(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
     wall = datetime.now(timezone.utc)
+    if (bad := resolve_zone_arg(ctx, a)) is not None:
+        return bad
     zm = zone_map(ctx.db)
     rows = [r for r in live_rows(ctx, ("substation", "power_transformer", "feeder", "distribution_transformer", "smart_meter", "solar_pv", "bess", "wind", "other_der"))
             if zone_match(a.get("zone"), zm.get(r["org_unit_id"]))]
@@ -418,6 +465,8 @@ def feeder_loading(ctx: ToolContext, a: dict[str, Any]) -> ToolResult:
     th = ss.thresholds()
     lo = th["loading"]
     wall = datetime.now(timezone.utc)
+    if (bad := resolve_zone_arg(ctx, a)) is not None:
+        return bad
     zm = zone_map(ctx.db)
     rows = [r for r in live_rows(ctx, ("feeder",)) if zone_match(a.get("zone"), zm.get(r["org_unit_id"]))]
     # 11 kV feeders: voltage_kv 11 (registered) — fall back to all feeders if the field is missing

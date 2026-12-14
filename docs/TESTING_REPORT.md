@@ -1,6 +1,7 @@
 # Testing Report
 
 > **Addendum — final orchestrator verification (2026-11-12). Where it conflicts with older text below, this supersedes it.**
+> * **2026-12-13 Region level / MSEDCL hierarchy (main platform), re-run on a stack rebuilt from empty databases:** `tests/e2e` **58 passed (197 s)**; backend/frontend suite counts in `status/HIERARCHY-MAIN.md` (earlier counts below are the 2026-11-12 baseline and are superseded where they differ).
 > * **End-to-end re-run by the orchestrator:** `tests/e2e` on a stack rebuilt from an EMPTY main database against the final simulator (14-day history): **57 passed (254 s)**. Bootstrap timeline: backend healthy 9.7 s, 2 632 assets synced 41.9 s, live telemetry 42.3 s, 14-day backfill complete 925 s (469 873 rows, 17 chunks). A later restart resumed the backfill with 0 new rows.
 > * **One real defect found by that run and fixed:** `GridMonitoringAgent.scan_issues` raised `KeyError: 'voltage:<feeder>'` for a voltage alert without a telemetry-derived issue, which failed the D6 executive-summary run. Fixed in `agents/agents.py`; regression tests `main/backend/tests/agents/test_scan_issues_regression.py` (3 pass; confirmed to reproduce the exact KeyError on the old code). One test-isolation weakness also fixed: D2, D6 and D7 all overloaded DT-0042 back to back, so D7 now uses its own transformer (DT-0077); D7 passes alone in 26 s.
 > * **Simulator:** final full suite **126 passed in one clean run**; the energy-balance failure (F1) is resolved (DT HV power is derived from LV power plus modelled loss; tolerance ±1 % + 0.5 kWh). Steady-state SCADA alarms are now 0-2 (was about 83). The main app still shows roughly 56-58 low-severity alerts in steady state (about 25 power-factor and 19 load-imbalance) from DTs just past the 0.90 pf / 10 % unbalance thresholds — a simulator characteristic that was left as is.
@@ -25,7 +26,7 @@ Date: 2026-11-12. Written from the status files of every stream (`docs/status/*.
 ## 2. Backend / system suites
 | Suite | Result (latest known) | How to run (from `main/backend` unless stated; one pytest process **per directory** — each sets its own test DB) | Re-run |
 |---|---|---|---|
-| End-to-end D1–D7 + A1–A20 + cold start (`tests/e2e`) | **57 passed** (246 s; **182 s** on the orchestrator's re-run) | `scripts\run_local_stack.py up --wait`, then `cd tests\e2e && python -m pytest . -q` (venv-e2e) | **[O]** + author |
+| End-to-end D1–D7 + A1–A20 + cold start (`tests/e2e`) | **58 passed** (197 s on 2026-12-13; was 57 / 246 s; **182 s** on the orchestrator's re-run) | `scripts\run_local_stack.py up --wait`, then `cd tests\e2e && python -m pytest . -q` (venv-e2e) | **[O]** + author |
 | Simulator (`simulator/backend/tests`) | **121 passed, 1 FAILED** (3 min 39 s) | `cd simulator\backend && python -m pytest tests -q` (DB `discom_sim_test`) | **[E]** — see §5 failure F1 |
 | Integration hub (`tests/integration`) | 97 passed (+1 regression test added by E2E; its first draft failed and was rewritten) | `pytest tests/integration -q` (needs the live simulator on :8001 + MQTT) | **[E]** |
 | Alerts & outages (`tests/alerts`) | 62 passed (3 min 39 s) | `TEST_DB_NAME=discom_main_test_alerts pytest tests/alerts -q` | **[E]** |

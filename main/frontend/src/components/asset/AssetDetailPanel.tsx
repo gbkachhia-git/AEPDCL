@@ -24,6 +24,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { AssetLink, assetTypeIcon, assetTypeLabel } from '@/components/AssetLink';
 import { DataClassBadge } from '@/components/DataClassBadge';
 import { EChart } from '@/components/EChart';
+import { SOURCE_SUPPLY_TYPES, SourceSupply } from './SourceSupply';
 import { ErrorState, LoadingState } from '@/components/States';
 import { useApiQuery } from '@/hooks/useApi';
 import { useLive } from '@/hooks/useLive';
@@ -47,6 +48,12 @@ export interface AssetDetailPanelProps {
   onToggleTrace?: (v: boolean) => void;
   /** Hide the header (the page variant renders its own). */
   hideHeader?: boolean;
+}
+
+/** `switch` -> `switches`, `busbar` -> `busbars`. */
+export function pluralLabel(word: string, n: number): string {
+  if (n === 1) return word;
+  return /(s|x|z|ch|sh)$/.test(word) ? `${word}es` : `${word}s`;
 }
 
 const TREND_PRESETS: { key: string; label: string; field: string; unit: string }[] = [
@@ -320,7 +327,7 @@ export function AssetDetailPanel({ assetId, variant = 'drawer', onClose, onLocat
           v={
             d.downstream_total ? (
               <>
-                <Muted>{Object.entries(d.downstream_counts).map(([t, n]) => `${n} ${assetTypeLabel(t).toLowerCase()}${n > 1 ? 's' : ''}`).join(' · ')}</Muted>
+                <Muted>{Object.entries(d.downstream_counts).map(([t, n]) => `${n} ${pluralLabel(assetTypeLabel(t).toLowerCase(), n)}`).join(' · ')}</Muted>
                 <Wrap>{d.downstream.slice(0, 8).map((u) => <span key={u.asset_id}>{ref(u)}</span>)}{d.downstream.length > 8 ? <Muted>+{d.downstream.length - 8} more</Muted> : null}</Wrap>
               </>
             ) : (
@@ -375,6 +382,12 @@ export function AssetDetailPanel({ assetId, variant = 'drawer', onClose, onLocat
           })
         )}
       </Section>
+
+      {SOURCE_SUPPLY_TYPES.has(d.asset_type) && (
+        <Section title="Source-wise supply" dense={compact}>
+          <SourceSupply assetId={d.asset_id} assetType={d.asset_type} />
+        </Section>
+      )}
 
       <Section title="Communication" dense={compact}>
         <KV

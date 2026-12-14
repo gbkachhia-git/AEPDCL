@@ -8,7 +8,12 @@ ASSET_TYPES = (
 )
 STATUSES = ("in_service", "out_of_service", "standby", "proposed", "existing")
 CONNECTION_TYPES = ("feeds", "switch", "tie", "busbar", "lt", "der")
-ORG_LEVELS = ("discom", "zone", "circle", "division", "subdivision")
+# MSEDCL-style organisation: DISCOM -> Region -> Zone -> Circle -> Division -> Sub-division (-> Substation = asset).
+# `org_units.level` is a plain string column (no CHECK/enum) so adding a level needs no schema migration.
+ORG_LEVELS = ("discom", "region", "zone", "circle", "division", "subdivision")
+ORG_LEVEL_LABELS = {"discom": "DISCOM", "region": "Region", "zone": "Zone", "circle": "Circle", "division": "Division",
+                    "subdivision": "Sub-division"}
+ORG_LEVEL_RANK = {lv: i for i, lv in enumerate(ORG_LEVELS)}
 
 SWITCH_TYPES = frozenset({"circuit_breaker", "isolator", "switch"})
 DER_TYPES = frozenset({"solar_pv", "wind", "bess", "other_der"})

@@ -14,7 +14,7 @@ TanStack Query · Zustand · React Router. Fonts are bundled (`@fontsource`), no
 |---|---|
 | `/login` | Separate sign-in (roles `sim_admin`, `sim_operator`, `sim_viewer`) |
 | `/` | Dashboard — counts, demand/generation, alarms, outages, sim state + start/pause/resume/stop + speed, main-app link status, live chart (WebSocket) |
-| `/network` | Map (Leaflet, layer toggles, switch states) · Hierarchy tree · Configuration form (validated) with confirmed **Regenerate** |
+| `/network` | Map (Leaflet, layer toggles, switch states) · Hierarchy tree (DISCOM → Region → Zone → Circle → Division → Sub-division → Substation, level labels from the backend names file) · Configuration form (validated) with confirmed **Regenerate** |
 | `/telemetry[/:assetId]` | Latest values by asset type, then gauges + live WebSocket trends + history chart for one asset |
 | `/scenarios` | Catalogue-driven scenario forms (`/scenarios/catalog`), active scenarios with countdown, pause/resume/stop, effect details |
 | `/switching` | Breakers/isolators/switches with state, open/close with dry-run + rule-by-rule validation, alternate paths, log |

@@ -118,6 +118,9 @@ def explain(built: Built | None, st: QueryState | None, cols: list[dict[str, Any
     names = [c["name"] for c in cols]
     kind = built.kind
     parts: list[str] = [built.title + "."]
+    if n == 0 and kind == "affected_consumers":
+        return (f"{built.title}. 0 consumers - no outage is currently active, every transformer is energised." if not (built.window)
+                else f"{built.title}. 0 consumers - no outage started in that period.")
     if n == 0:
         parts.append("No rows matched.")
         if st and st.threshold and st.threshold.get("op") == "outside":
@@ -144,10 +147,12 @@ def explain(built: Built | None, st: QueryState | None, cols: list[dict[str, Any
         yi, ni, ai = col(y), col("name"), col("asset_id")
         if yi is not None and ni is not None:
             top = rows[0]
-            parts.append(f"{n} row{'s' if n != 1 else ''}. Highest: {top[ni]}" + (f" ({top[ai]})" if ai is not None else "") + f" at {_fmt(top[yi], unit(y))}.")
+            asc = bool(st and st.order == "asc")  # ascending order: the first row is the LOWEST value
+            first_w, last_w = ("Lowest", "Highest shown") if asc else ("Highest", "Lowest shown")
+            parts.append(f"{n} row{'s' if n != 1 else ''}. {first_w}: {top[ni]}" + (f" ({top[ai]})" if ai is not None else "") + f" at {_fmt(top[yi], unit(y))}.")
             if len(rows) > 1:
                 last = rows[-1]
-                parts.append(f"Lowest shown: {last[ni]} at {_fmt(last[yi], unit(y))}.")
+                parts.append(f"{last_w}: {last[ni]} at {_fmt(last[yi], unit(y))}.")
             if y == "loading_pct" or y.endswith("_loading_pct"):
                 over = sum(1 for r in rows if isinstance(r[yi], (int, float)) and r[yi] > 100)
                 hi = sum(1 for r in rows if isinstance(r[yi], (int, float)) and 90 < r[yi] <= 100)
@@ -188,6 +193,15 @@ def explain(built: Built | None, st: QueryState | None, cols: list[dict[str, Any
             parts.append(f"Highest technical loss: {rows[0][ni]} at {_fmt(rows[0][li], '%')} ({_fmt(rows[0][col('loss_kwh')], 'kWh')}).")
     elif kind == "stale":
         parts.append(f"{n} asset{'s' if n != 1 else ''} have not communicated within the period" + (" (list truncated)." if result and result.truncated else "."))
+    elif kind == "affected_consumers":
+        ci, ti = col("consumers"), col("transformers")
+        total = sum(r[ci] for r in rows if isinstance(r[ci], (int, float))) if ci is not None else 0
+        tr = sum(r[ti] for r in rows if isinstance(r[ti], (int, float))) if ti is not None else 0
+        parts.append(f"{_fmt(total)} consumers behind {_fmt(tr)} transformer(s) across {n} outage{'s' if n != 1 else ''}"
+                     + (f"; the largest is {rows[0][col('name') or 0]} ({_fmt(rows[0][ci])} consumers)." if n > 0 and ci is not None else "."))
+    elif kind == "inventory" and n == 1 and built.chart.get("type") == "table" and isinstance(rows[0][0], (int, float)):
+        extra = f" with a total rated capacity of {_fmt(rows[0][1], 'kVA')}" if len(rows[0]) > 1 and isinstance(rows[0][1], (int, float)) and rows[0][1] else ""
+        parts.append(f"There are {_fmt(rows[0][0])} {label(names[0]).lower()}{extra}.")
     elif kind in ("inventory", "total", "peak", "alerts"):
         parts.append(f"{n} row{'s' if n != 1 else ''}.")
         if kind == "total" and rows and rows[0]:

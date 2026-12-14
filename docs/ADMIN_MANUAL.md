@@ -4,7 +4,7 @@ For system administrators (`sysadmin`, `discomadmin`). Deployment itself is in `
 
 ## 1. Users, roles and permissions (Admin → Users)
 * Create/edit users (username, name, e-mail, organisation-unit **scope**, active flag, roles), reset password (also revokes the user's sessions), unlock a locked account (5 failed logins lock for 15 min — `LOGIN_MAX_FAILURES`, `LOGIN_LOCK_MINUTES`), deactivate/delete. Only a `system_admin` may deactivate a `system_admin`. *"Force password change at next login" is not implemented* (no column/flow) — reset the password and tell the user instead.
-* **Scope:** a user bound to a zone/circle/division/subdivision only sees (and queries — including Text-to-SQL) assets inside it.
+* **Scope:** a user bound to a region/zone/circle/division/sub-division only sees (and queries — including Text-to-SQL) assets inside it.
 * **Roles → permissions** (seeded; editable in the Roles tab with a mandatory audit note; `system_admin` is locked):
 
 | Role | Permissions |

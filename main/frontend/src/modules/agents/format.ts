@@ -29,7 +29,11 @@ export function confidenceLevel(c: number | null | undefined): 'high' | 'medium'
   return c >= 0.8 ? 'high' : c >= 0.5 ? 'medium' : 'low';
 }
 
-export const humanize = (k: string): string => k.replace(/_/g, ' ').replace(/\b(pct|pu|mw|kva|kw|mvar)\b/gi, (m) => m.toUpperCase()).replace(/^./, (c) => c.toUpperCase());
+export const humanize = (k: string): string => {
+  const unit = /_(pct|pu)$/i.exec(k); // restored_pct -> "Restored (%)", min_voltage_pu -> "Min voltage (pu)"
+  const base = (unit ? k.slice(0, unit.index) : k).replace(/_/g, ' ').replace(/\b(pct|pu|mw|kva|kw|mvar)\b/gi, (m) => m.toUpperCase()).replace(/^./, (c) => c.toUpperCase());
+  return unit ? `${base} (${unit[1].toLowerCase() === 'pct' ? '%' : 'pu'})` : base;
+};
 
 /** Steps grouped by parent for the nested timeline: roots are steps without a parent (plan / delegate / orchestrator tools). */
 export interface StepNode {
@@ -150,4 +154,23 @@ export function scheduleText(s: { interval_min?: number | null; daily_at?: strin
   if (s.interval_min) return s.interval_min % 60 === 0 ? `every ${s.interval_min / 60} h` : `every ${s.interval_min} min`;
   if (s.daily_at) return `daily at ${s.daily_at} IST`;
   return '—';
+}
+
+/** Human-readable detail for one "alternative considered" (never a raw JSON dump): description/detail when present, else the known numeric fields. */
+export function alternativeDetail(a: Record<string, unknown>): string {
+  if (typeof a.description === 'string' && a.description) return a.description;
+  if (typeof a.detail === 'string' && a.detail) return a.detail;
+  const parts: string[] = [];
+  const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const restored = num(a.restored_pct);
+  if (restored !== null) parts.push(`restores ${Math.round(restored)} % of the affected load`);
+  const vm = num(a.min_vm_pu);
+  if (vm !== null) parts.push(`predicted min voltage ${vm.toFixed(3)} pu`);
+  const load = num(a.max_loading_pct);
+  if (load !== null) parts.push(`max loading ${load.toFixed(1)} %`);
+  if (parts.length) return parts.join(', ');
+  const rest = Object.entries(a)
+    .filter(([k, v]) => !['type', 'switch', 'feasible'].includes(k) && (typeof v === 'string' || typeof v === 'number'))
+    .map(([k, v]) => `${humanize(k)}: ${v}`);
+  return rest.join(', ') || '—';
 }

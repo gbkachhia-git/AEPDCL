@@ -25,7 +25,36 @@ def test_a01_network_hierarchy_and_connectivity(operator: Api, sim: Api):
     assert bt["solar_pv"] == counts["solar"] == 10 and bt["bess"] == counts["bess"] == 2
     assert bt["switch"] + bt["isolator"] + bt["circuit_breaker"] + bt["capacitor_bank"] == counts["switches"]
     tree = operator.j("/hierarchy/tree?depth=6")
-    assert tree, "hierarchy tree"
+    assert tree and tree["nodes"], "hierarchy tree"
+    # MSEDCL structure DISCOM > Region > Zone > Circle > Division > Sub-division > Substation: depth=6 must reach the substation nodes
+    levels: dict[str, int] = {}
+    subs: list[str] = []
+
+    def walk(n: dict, depth: int) -> None:
+        levels[n["type"]] = levels.get(n["type"], 0) + 1
+        if n["type"] == "substation":
+            subs.append(n["node_id"])
+            assert depth == 6, f"substation {n['node_id']} sits {depth} levels below the DISCOM"
+        for c in n.get("children") or []:
+            walk(c, depth + 1)
+
+    walk(tree["nodes"][0], 0)
+    assert tree["nodes"][0]["type"] == "discom"
+    assert (levels["region"], levels["zone"], levels["circle"], levels["division"], levels["subdivision"]) == (1, 2, 4, 8, 16), levels
+    assert sorted(subs) == [f"SS{i:02d}" for i in range(1, 11)], subs
+    assert tree["level_labels"]["region"] == "Region" and tree["level_labels"]["subdivision"] == "Sub-division"
+    # the main registry mirrors the simulator's org units 1:1 (ids, levels, names, parents) — nothing stale, nothing duplicated
+    def flat(n: dict, parent: str | None, out: dict) -> dict:
+        out[n["unit_id"]] = (n["level"], n["name"], parent)
+        for c in n.get("children") or []:
+            flat(c, n["unit_id"], out)
+        return out
+
+    want = flat(sim.j("/network/hierarchy"), None, {})
+    got = {u["unit_id"]: (u["level"], u["name"], u["parent_unit_id"]) for u in operator.j("/org-units")["items"]}
+    assert got == want and len(want) == 32, {k: (got.get(k), want.get(k)) for k in set(got) | set(want) if got.get(k) != want.get(k)}
+    assert got["R1"] == ("region", "Pune Region", "DISCOM-01") and got["Z1"][2] == "R1" and got["Z2"][2] == "R1"
+    assert operator.j("/assets?type=substation&org_unit=R1&page_size=50")["total"] == 10   # the region holds every substation
     up = operator.j("/assets/DT-0001/upstream?depth=12")
     ids = json.dumps(up)
     assert "FDR-SS01-01" in ids and "SS01" in ids, "a DT must trace upstream to its feeder and substation"
@@ -43,14 +72,14 @@ def test_a02_gis_layers_and_features(operator: Api):
         feats = operator.j(f"/gis/features?layer={key}&limit=5000")["features"]
         n = sum(f["properties"].get("count", 1) if f["properties"].get("cluster") else 1 for f in feats)  # low-zoom LOD returns clusters
         assert n >= minimum, (key, n)
-    bb = operator.j("/gis/features?layer=distribution_transformers&bbox=72.0,22.5,72.4,23.3")["features"]
+    bb = operator.j("/gis/features?layer=distribution_transformers&bbox=73.4,18.2,73.86,18.9")["features"]
     assert 0 < len(bb) < 200, "bbox filtering must restrict the result"
     assert operator.j("/gis/search?q=DT-0042")["items"] if "items" in operator.j("/gis/search?q=DT-0042") else operator.j("/gis/search?q=DT-0042")
 
 
 def test_a03_asset_crud_with_permissions_and_audit(assetmgr: Api, viewer: Api, sysadmin: Api):
     aid = "CAP-E2E-" + uuid.uuid4().hex[:6].upper()
-    body = {"asset_id": aid, "asset_type": "capacitor_bank", "name": "E2E test capacitor", "substation_id": "SS01", "voltage_kv": 11.0, "lat": 23.0, "lon": 72.5}
+    body = {"asset_id": aid, "asset_type": "capacitor_bank", "name": "E2E test capacitor", "substation_id": "SS01", "voltage_kv": 11.0, "lat": 18.52, "lon": 73.85}
     assert viewer.post("/assets", body).status_code == 403
     r = assetmgr.post("/assets", body)
     assert r.status_code in (200, 201), r.text[:300]
@@ -153,6 +182,8 @@ def test_a11_a12_text_to_sql_with_tables_and_charts(analyst: Api):
     assert line["status"] in ("ok", "clarify") and (line["status"] != "ok" or line["chart"]["type"] in ("line", "area"))
     pie = analyst.pj("/nlq/ask", {"question": "Show the number of feeders per zone as a pie chart"})
     assert pie["status"] == "ok"
+    reg = analyst.pj("/nlq/ask", {"question": "Show the number of feeders per region as a pie chart"})
+    assert reg["status"] == "ok" and [r[0] for r in reg["rows"]] == ["Pune Region"] and reg["rows"][0][1] == 50
 
 
 def test_a13_historical_telemetry_queries(operator: Api, analyst: Api):

@@ -18,6 +18,11 @@ Docker: `simulator/backend/Dockerfile` (runs `alembic upgrade head` then the ser
 
 CLI: `python -m app.cli generate --config '{"feeders":60}' --history-days 7 | history --days 30 | serve | reset`.
 
+## Hierarchy and names
+Org hierarchy (MSEDCL style): **DISCOM → Region → Zone → Circle → Division → Sub-division → Substation** (defaults 1/2/4/8/16/10; keys `regions`, `zones`, `circles`, `divisions`, `subdivisions_per_division`, `substations` in `/network/config`). Unit IDs are structural (`R1`, `Z1`, `Z1-C1`, `Z1-C1-D1`, `Z1-C1-D1-S1`, `SS01`) and never depend on names.
+Names are placeholders read from `app/network/names/msedcl_pune.json` (see `app/network/names/README.md`); point `SIM_NAMES_FILE` at another JSON file to use your own. In Docker mount it read-only and set the variable, e.g. under `simulator-backend` in your compose override:
+`volumes: ["./my_names.json:/srv/sim/names/my_names.json:ro"]` and `environment: SIM_NAMES_FILE: /srv/sim/names/my_names.json`. Names are applied when the network is (re)generated. Default geography: Pune (18.5204 N, 73.8567 E, radius 25 km), synthetic.
+
 ## Credentials (demo)
 Portal users `simadmin | simoperator | simviewer` / `Sim@12345` (JWT). External systems: header `X-API-Key: sim-demo-key-change-me` (scopes read/publish/control).
 

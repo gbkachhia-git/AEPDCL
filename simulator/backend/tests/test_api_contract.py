@@ -82,10 +82,13 @@ def test_default_network_counts(client, rt):
 
 
 def test_hierarchy_matches_default(client):
+    """DISCOM > Region > Zone > Circle > Division > Sub-division > Substation (counts 1/2/4/8/16/10)."""
     tree = client.get(f"{API}/network/hierarchy", headers=KEY).json()
     assert tree["level"] == "discom"
-    zones = tree["children"]
-    assert len(zones) == 2
+    regions = tree["children"]
+    assert len(regions) == 1 and regions[0]["level"] == "region"
+    zones = [z for r in regions for z in r["children"]]
+    assert len(zones) == 2 and all(z["level"] == "zone" for z in zones)
     circles = [c for z in zones for c in z["children"]]
     divisions = [d for c in circles for d in c["children"]]
     subdivisions = [s for d in divisions for s in d["children"]]
@@ -262,8 +265,8 @@ def test_gis_facade(client):
     for f in fc["features"]:
         if f["geometry"]["type"] == "Point":
             lon, lat = f["geometry"]["coordinates"]
-            assert 22.5 < lat < 23.6 and 72.0 < lon < 73.2, "coordinates must stay around Ahmedabad"
-    bb = client.get(f"{API}/gis/features?type=substation&bbox=72.5,22.9,72.7,23.1", headers=KEY).json()["features"]
+            assert 18.0 < lat < 19.1 and 73.3 < lon < 74.4, "coordinates must stay around Pune (default centre)"
+    bb = client.get(f"{API}/gis/features?type=substation&bbox=73.75,18.4,73.95,18.65", headers=KEY).json()["features"]
     assert 0 < len(bb) < 10
     assert client.get(f"{API}/gis/features?bbox=1,2", headers=KEY).status_code == 422
     layers = client.get(f"{API}/gis/layers", headers=KEY).json()

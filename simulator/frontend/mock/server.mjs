@@ -16,7 +16,7 @@ const nowIso = (t = Date.now()) => new Date(t).toISOString()
 const uid = () => crypto.randomUUID()
 
 /* ---------------------------------- network ---------------------------------- */
-const C = { lat: 23.0225, lon: 72.5714 }
+const C = { lat: 18.5204, lon: 73.8567 }
 let net, seq = 1000
 function buildNetwork() {
   const subs = [], ptrs = [], feeders = [], dts = [], meters = [], der = [], switches = []
@@ -51,7 +51,7 @@ function buildNetwork() {
 }
 net = buildNetwork()
 const all = () => [...net.subs, ...net.ptrs, ...net.feeders, ...net.dts, ...net.meters, ...net.der, ...net.switches]
-let config = { zones: 2, circles: 4, divisions: 8, subdivisions_per_division: 2, substations: 4, power_transformers_per_substation: 3, feeders: 8, distribution_transformers: 24, meters: 48, consumers: 48, solar: 3, bess: 1, category_mix: { residential: 0.5, commercial: 0.2, industrial: 0.2, agricultural: 0.1 }, centre_lat: 23.0225, centre_lon: 72.5714, radius_km: 25, seed: 42 }
+let config = { regions: 1, zones: 2, circles: 4, divisions: 8, subdivisions_per_division: 2, substations: 4, power_transformers_per_substation: 3, feeders: 8, distribution_transformers: 24, meters: 48, consumers: 48, solar: 3, bess: 1, category_mix: { residential: 0.5, commercial: 0.2, industrial: 0.2, agricultural: 0.1 }, centre_lat: 18.5204, centre_lon: 73.8567, radius_km: 25, seed: 42 }
 
 /* ---------------------------------- state ---------------------------------- */
 const sim = { state: 'running', speed: 1, tick_s: 5, meter_interval_s: 60, t0: Date.now(), simBase: Date.now(), mqtt: 0 }
@@ -182,7 +182,7 @@ R('GET', '/sim/config', () => [200, { tick_s: sim.tick_s, meter_interval_s: sim.
 R('GET', '/network/config', () => [200, config])
 R('PUT', '/network/config', ({ body }) => { config = body; return [200, config] })
 R('POST', '/network/generate', ({ body }) => { if (!body.confirm) return [400, { detail: 'confirm=true required' }]; if (body.config) config = body.config; scenarios = []; net = buildNetwork(); ev('sim_state', 'info', null, 'Network regenerated'); return [200, { counts: { substations: net.subs.length, feeders: net.feeders.length, distribution_transformers: net.dts.length } }] })
-R('GET', '/network/hierarchy', () => [200, { unit_id: 'DISCOM-01', name: 'Synthetic DISCOM', level: 'discom', children: ['Z1', 'Z2'].map((z) => ({ unit_id: z, name: `Zone ${z.slice(1)}`, level: 'zone', counts: { substations: net.subs.filter((s) => s.zone === z).length }, children: net.subs.filter((s) => s.zone === z).map((s) => ({ asset_id: s.asset_id, name: s.name, level: 'substation', counts: { feeders: net.feeders.filter((f) => f.substation_id === s.asset_id).length, dts: net.dts.filter((d) => d.substation_id === s.asset_id).length }, children: net.feeders.filter((f) => f.substation_id === s.asset_id).map((f) => ({ asset_id: f.asset_id, name: f.name, level: 'feeder', counts: { dts: net.dts.filter((d) => d.feeder_id === f.asset_id).length }, children: [] })) })) })) }])
+R('GET', '/network/hierarchy', () => [200, { unit_id: 'DISCOM-01', name: 'Synthetic DISCOM', level: 'discom', level_labels: { region: 'Region', zone: 'Zone', circle: 'Circle', division: 'Division', subdivision: 'Sub-division', substation: 'Substation' }, children: [{ unit_id: 'R1', name: 'Region 1', level: 'region', children: ['Z1', 'Z2'].map((z) => ({ unit_id: z, name: `Zone ${z.slice(1)}`, level: 'zone', counts: { substations: net.subs.filter((s) => s.zone === z).length }, children: net.subs.filter((s) => s.zone === z).map((s) => ({ asset_id: s.asset_id, name: s.name, level: 'substation', counts: { feeders: net.feeders.filter((f) => f.substation_id === s.asset_id).length, dts: net.dts.filter((d) => d.substation_id === s.asset_id).length }, children: net.feeders.filter((f) => f.substation_id === s.asset_id).map((f) => ({ asset_id: f.asset_id, name: f.name, level: 'feeder', counts: { dts: net.dts.filter((d) => d.feeder_id === f.asset_id).length }, children: [] })) })) })) }] }])
 R('GET', '/network/assets', ({ p }) => { let r = all(); if (p.type) r = r.filter((a) => a.asset_type === p.type); if (p.substation_id) r = r.filter((a) => a.substation_id === p.substation_id); if (p.q) r = r.filter((a) => (a.asset_id + a.name).toLowerCase().includes(p.q.toLowerCase())); return [200, { items: page(r.map(({ line, base, ...a }) => a), p), total: r.length }] })
 R('GET', '/network/assets/([^/]+)', ({ m }) => { const a = all().find((x) => x.asset_id === decodeURIComponent(m[1])); if (!a) return [404, { detail: 'not found' }]; const { line, base, ...r } = a; return [200, { ...r, synthetic: true }] })
 R('GET', '/gis/features', () => [200, { type: 'FeatureCollection', features: all().map((a) => a.line ? { type: 'Feature', properties: { asset_id: a.asset_id, name: a.name, asset_type: a.asset_type, energised: a.energised }, geometry: { type: 'LineString', coordinates: a.line } } : { type: 'Feature', properties: { asset_id: a.asset_id, name: a.name, asset_type: a.asset_type, state: a.state, normally_open: a.normally_open }, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } }) }])

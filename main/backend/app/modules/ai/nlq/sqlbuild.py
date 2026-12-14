@@ -302,7 +302,8 @@ def build_rank(st: QueryState, ctx: PlanCtx) -> Built:
     if band_pred(st, "x"):
         notes.append("Voltage violation = outside the configured normal band (threshold.voltage.normal_low / normal_high).")
     ord_word = "Lowest" if st.order == "asc" else "Top"
-    title = f"{ord_word} {n} {ent.label} by {labels[alias][0].lower()} ({asof})" if st.intent == "rank" else f"{ent.label.capitalize()} — {labels[alias][0].lower()} ({asof})"
+    what = f"{ord_word} {n} {ent.label}" if n != 1 else f"{'Lowest' if st.order == 'asc' else 'Highest'} {ent.label[:-1] if ent.label.endswith('s') else ent.label}"
+    title = f"{what} by {labels[alias][0].lower()} ({asof})" if st.intent == "rank" else f"{ent.label.capitalize()} — {labels[alias][0].lower()} ({asof})"
     if thr:
         title += f", {m.label.lower()} {thr[0]} {thr[1]:g}{m.unit}"
     if src.via_rollup:
@@ -571,6 +572,42 @@ def build_count_events(st: QueryState, ctx: PlanCtx) -> Built:
                  labels={"outages": ("Outages", "")}, window=win, notes=[f"Source: {src['label']}."])
 
 
+# ---------------------------------------------------------------------------------------------- CONSUMERS WITHOUT SUPPLY
+def build_affected_consumers(st: QueryState, ctx: PlanCtx) -> Built:
+    """"How many consumers lost supply?": consumers behind transformers that are de-energised in an outage (still active, not restored)
+    or - when a period is given - in outages that started in that period. Source: outages + outage_affected (consumers per transformer)."""
+    if not (ctx.catalog.has("outages") and ctx.catalog.has("outage_affected")):
+        raise PlanError("no_source", "There is no outage data to count consumers from yet.")
+    timed = bool(st.time and st.time.get("kind") not in (None, "latest"))
+    win = _window(st, ctx, {"kind": "today"}) if timed else None
+    qb = QB()
+    # nested outages overlap (a feeder outage and the DT outages inside it list the same transformers): each transformer is counted once,
+    # under the earliest outage that took it out, so the total is the number of distinct consumers affected
+    inner_where = ("ox.state IN ('active', 'partially_restored') AND x.restored_at IS NULL" if win is None
+                   else f"ox.started_at >= {sql_ts(win.start)} AND ox.started_at < {sql_ts(win.end)}")
+    qb.frm.append("FROM outages o")
+    qb.frm.append("JOIN (SELECT DISTINCT ON (x.asset_id) x.outage_id AS outage_id, x.asset_id AS asset_id, x.consumers AS consumers, x.restored_at AS restored_at "
+                  "FROM outage_affected x JOIN outages ox ON ox.id = x.outage_id "
+                  f"WHERE {inner_where} ORDER BY x.asset_id, ox.started_at, ox.id) oa ON oa.outage_id = o.id")
+    qb.frm.append("JOIN assets a ON a.asset_id = o.root_asset_id")
+    qb.frm.append("LEFT JOIN assets s ON s.asset_id = a.substation_id AND s.asset_type = 'substation' AND a.asset_type <> 'substation'")
+    asset_filters(qb, st, (), ids_ok=False)
+    if win is None:
+        qb.where.append("o.state IN ('active', 'partially_restored')")
+        qb.where.append("oa.restored_at IS NULL")
+    else:
+        qb.where.append(f"o.started_at >= {sql_ts(win.start)} AND o.started_at < {sql_ts(win.end)}")
+    qb.select = ["o.root_asset_id AS asset_id", "COALESCE(o.root_asset_name, o.root_asset_id) AS name", "o.state AS state", "o.started_at AS started_at",
+                 "COUNT(DISTINCT oa.asset_id) AS transformers", "COALESCE(SUM(oa.consumers), 0) AS consumers"]
+    qb.group = ["o.id", "o.root_asset_id", "o.root_asset_name", "o.state", "o.started_at"]
+    qb.order = ["COALESCE(SUM(oa.consumers), 0) DESC", "o.root_asset_id"]
+    qb.limit = st.limit or 100
+    title = "Consumers without supply (active outages)" if win is None else f"Consumers who lost supply ({win.label})"
+    return Built(qb.sql(), title, {"type": "bar", "x": "name", "y": ["consumers"], "y_label": "Consumers"}, ["outages", "outage_affected", "assets"], "affected_consumers",
+                 labels={"consumers": ("Consumers", ""), "transformers": ("Transformers", ""), "started_at": ("Outage start", ""), "state": ("Outage state", "")},
+                 window=win, notes=["Consumers are counted from the transformers de-energised by each outage (outage_affected); a transformer inside several nested outages is counted once, and restored transformers are not counted."])
+
+
 # ---------------------------------------------------------------------------------------------- LOSSES
 def build_losses(st: QueryState, ctx: PlanCtx) -> Built:
     win = _window(st, ctx, {"kind": "last_n", "n": 24, "unit": "hours"})
@@ -687,8 +724,11 @@ def build_inventory(st: QueryState, ctx: PlanCtx) -> Built:
     gb = st.group_by
     qb = QB()
     assets_from(qb, st.entity, with_zone=True)
+    if gb == "region":
+        qb.frm.append("LEFT JOIN unit_anc rg ON rg.id = COALESCE(a.org_unit_id, s.org_unit_id) AND rg.anc_level = 'region'")
     asset_filters(qb, st, types)
     gcol = {"substation": ("COALESCE(s.name, a.name)", "substation"), "zone": ("COALESCE(z.anc_name, 'Unassigned')", "zone"),
+            "region": ("COALESCE(rg.anc_name, 'Unassigned')", "region"),
             "status": ("a.status", "status"), "type": ("a.asset_type", "asset_type")}.get(gb or "")
     cnt = ent.label.replace(" ", "_")
     if gcol:

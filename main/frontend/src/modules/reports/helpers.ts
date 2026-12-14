@@ -6,7 +6,7 @@ import type { CatalogItem, OptionSpec, PreviewColumn, PreviewSection, ReportPara
 export const DOMAIN_ORDER = ['Grid', 'Network', 'Operations', 'Energy', 'AI & Assets'];
 export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export const SCOPE_LABELS: Record<string, string> = {
-  network: 'Entire network', zone: 'Zone', circle: 'Circle', division: 'Division', subdivision: 'Subdivision', substation: 'Substation', feeder: 'Feeder', asset: 'Single asset',
+  network: 'Entire network', region: 'Region', zone: 'Zone', circle: 'Circle', division: 'Division', subdivision: 'Sub-division', substation: 'Substation', feeder: 'Feeder', asset: 'Single asset',
 };
 /** Ranges the API accepts as relative windows (the global picker offers a subset of these). */
 export const API_RANGES = ['15m', '1h', '6h', '12h', '24h', '7d', '30d', '90d'];

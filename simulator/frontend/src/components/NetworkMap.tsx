@@ -141,12 +141,12 @@ export function NetworkMap({ height = 560 }: { height?: number }) {
         ))}
       </Box>
       <Alert severity="info" variant="outlined" sx={{ mb: 1, py: 0 }}>
-        Synthetic network generated around Ahmedabad for demonstration — not real utility assets.
+        Synthetic network generated around Pune (default centre) for demonstration — not real utility assets.
         {tileErrors > 3 && ' Basemap tiles are unreachable (offline?) — showing the network on a blank grid.'}
       </Alert>
       <Box sx={{ height, borderRadius: 1, overflow: 'hidden', border: 1, borderColor: 'divider' }}>
         <MapContainer
-          center={[23.0225, 72.5714]}
+          center={[18.5204, 73.8567]}
           zoom={10}
           preferCanvas
           style={{ height: '100%', width: '100%' }}

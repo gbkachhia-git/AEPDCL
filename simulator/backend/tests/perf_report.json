@@ -1,37 +1,37 @@
 {
-  "history_1day_job_seconds": 4.7,
-  "tick_ht_avg_s": 0.111,
-  "tick_ht_max_s": 0.133,
-  "tick_with_2000_meters_avg_s": 0.17,
-  "history_7day_seconds": 14.3,
+  "history_1day_job_seconds": 11.9,
+  "tick_ht_avg_s": 0.218,
+  "tick_ht_max_s": 0.264,
+  "tick_with_2000_meters_avg_s": 0.534,
+  "history_7day_seconds": 30.9,
   "history_7day_rows": 538889,
   "history_7day_incidents": 4,
   "history_7day_outages": 5,
-  "history_7day_alarms": 58,
+  "history_7day_alarms": 73,
   "history_job_probe": {
-    "job_seconds": 19.2,
-    "samples_per_endpoint": 161,
+    "job_seconds": 37.3,
+    "samples_per_endpoint": 268,
     "endpoints": {
       "/health": {
-        "p50_ms": 4,
-        "p95_ms": 7,
-        "max_ms": 76
+        "p50_ms": 7,
+        "p95_ms": 9,
+        "max_ms": 283
       },
       "/telemetry/latest?asset_type=feeder": {
-        "p50_ms": 8,
-        "p95_ms": 12,
-        "max_ms": 25
+        "p50_ms": 20,
+        "p95_ms": 25,
+        "max_ms": 108
       },
       "/sim/status": {
-        "p50_ms": 4,
-        "p95_ms": 6,
-        "max_ms": 42
+        "p50_ms": 9,
+        "p95_ms": 12,
+        "max_ms": 139
       }
     }
   },
   "export_lines": 201585,
-  "export_seconds": 9.99,
-  "export_lines_per_s": 20179,
-  "billing_cold_s": 0.268,
-  "billing_next_page_s": 0.029
+  "export_seconds": 19.2,
+  "export_lines_per_s": 10497,
+  "billing_cold_s": 0.528,
+  "billing_next_page_s": 0.122
 }

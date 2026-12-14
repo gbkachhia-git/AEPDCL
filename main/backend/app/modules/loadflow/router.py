@@ -337,6 +337,73 @@ def overlay(scope: Literal["network", "substation", "feeder"] = "network", scope
     return FastJSON({**payload, "cached": False})
 
 
+# ------------------------------------------------------------------------------------------------ per-asset source-wise supply
+_SRC_CACHE: dict[tuple, tuple[float, Any]] = {}
+_SRC_LOCK = threading.Lock()
+
+
+@router.get("/asset-sources")
+def asset_sources(asset_id: str = Query(..., min_length=1), ts: Optional[str] = None, user: Principal = Depends(_read), db: Session = Depends(get_db)):
+    """Source-wise supply of ONE asset (which source supplies how much of it) — flow tracing on a substation-scope AC load flow
+    (closed ties pull neighbouring substations in, so alternate feeding is part of the solution). ``data_class: calculated``."""
+    from sqlalchemy import select as _sel
+
+    from app.core import settings_service as ss
+
+    from . import asset_sources as srcv
+
+    a = db.scalar(_sel(Asset).where(Asset.asset_id == asset_id, scope_cond(db, user), Asset.deleted_at.is_(None)))
+    if a is None:
+        raise not_found(f"Asset '{asset_id}' not found", "asset_not_found")
+    # meters / consumers / LT feeders are supplied through their distribution transformer
+    dt = None
+    if a.asset_type in ("smart_meter", "consumer", "lt_feeder"):
+        cur, hops = a, 0
+        while cur is not None and cur.asset_type != "distribution_transformer" and cur.parent_asset_id and hops < 4:
+            cur = db.scalar(_sel(Asset).where(Asset.asset_id == cur.parent_asset_id))
+            hops += 1
+        dt = cur.asset_id if cur is not None and cur.asset_type == "distribution_transformer" else None
+    sub = a.asset_id if a.asset_type == "substation" else a.substation_id
+    if dt and not sub:
+        sub = db.scalar(_sel(Asset.substation_id).where(Asset.asset_id == dt))
+    if not sub:
+        raise unprocessable(f"Asset '{asset_id}' is not attached to a substation, so no load-flow scope can be derived", "no_scope")
+    _check_scope(db, user, "substation", sub)
+    ttl = float(ss.get_setting("loadflow.overlay_ttl_s", 20) or 20)
+    key = (sub, ts)
+    with _SRC_LOCK:
+        hit = _SRC_CACHE.get(key)
+        fresh = hit is not None and time.monotonic() - hit[0] < ttl
+    if not fresh:
+        run = _run_or_400(svc.run_load_flow, db, scope="substation", scope_id=sub, ts=ts, options={"trace_sources": True})
+        with _SRC_LOCK:
+            _SRC_CACHE[key] = (time.monotonic(), run)
+            if len(_SRC_CACHE) > 8:
+                for k in sorted(_SRC_CACHE, key=lambda k: _SRC_CACHE[k][0])[:4]:
+                    _SRC_CACHE.pop(k, None)
+    else:
+        run = hit[1]
+    if not run.converged:
+        raise unprocessable("The load flow for this substation did not converge, so no source split can be shown", "not_converged")
+    tie = (a.attrs or {}) if (a.attrs or {}).get("role") == "tie" else None
+    view = srcv.asset_sources_view(run.result, asset_id=a.asset_id, asset_type=a.asset_type, resolved_dt=dt, tie_attrs=tie, elements=run.elements)
+    if a.asset_type == "feeder":  # alternate feeding: the tie points of this feeder and who supplies the feeder on the other side
+        alts = []
+        for sw in db.scalars(_sel(Asset).where(Asset.asset_type == "switch", Asset.deleted_at.is_(None))).all():
+            at = sw.attrs or {}
+            if at.get("role") != "tie" or a.asset_id not in (at.get("feeder_a"), at.get("feeder_b")):
+                continue
+            other = at.get("feeder_b") if at.get("feeder_a") == a.asset_id else at.get("feeder_a")
+            hb = srcv.feeder_head_branch(run.result, other) if other else None
+            kinds = {x["source"]: x.get("kind") or "other" for x in run.result.get("source_contribution", [])}
+            alts.append({"tie_id": sw.asset_id, "state": sw.switch_state or ("open" if at.get("normally_open") else "closed"), "other_feeder": other,
+                         "other_feeder_p_mw": None if hb is None else hb.get("p_mw"),
+                         "other_feeder_sources": [] if hb is None else srcv._with_kind(srcv._shares(hb.get("sources"), hb.get("p_mw")), kinds)})
+        view["alternates"] = sorted(alts, key=lambda d: d["tie_id"])
+    return FastJSON({**view, "scope": run.scope, "snapshot": run.snapshot, "method": "proportional flow sharing on an AC load flow (calculated, not measured)",
+                     "cached": fresh})
+
+
 # ------------------------------------------------------------------------------------------------ fault levels
 @router.get("/faults")
 def faults(scope: Literal["network", "substation", "feeder"] = "network", scope_id: Optional[str] = None,

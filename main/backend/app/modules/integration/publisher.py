@@ -75,9 +75,26 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# The outbound schema (docs/04 §insight inbox) only knows these three labels. Alerts raised by threshold rules / SCADA alarms carry
+# the internal label "measured" (the trigger is a measured value); on the wire they are a platform-derived ("calculated") insight, and the
+# original label is kept in `evidence.source_data_class` so provenance is not lost. (Before this mapping the receivers answered HTTP 422
+# for every rule-based alert, so those were never delivered.)
+OUTBOUND_DATA_CLASSES = ("ai_inferred", "calculated", "forecast")
+
+
+def outbound_data_class(data_class: str | None, evidence: dict | None) -> tuple[str, dict]:
+    ev = dict(evidence or {})
+    dc = (data_class or "ai_inferred").lower()
+    if dc in OUTBOUND_DATA_CLASSES:
+        return dc, ev
+    ev.setdefault("source_data_class", dc)
+    return "calculated", ev
+
+
 def build_body(*, target_system: str, kind: str, severity: str, asset_id: str | None, asset_type: str | None, title: str, summary: str,
                recommendation: dict | None, evidence: dict | None, data_class: str, generated_by: str, approved_by: str | None,
                approval_ref: str | None, correlation_id: str | None, message_id: str | None = None) -> dict[str, Any]:
+    data_class, evidence = outbound_data_class(data_class, evidence)
     return {
         "message_id": message_id or str(uuid.uuid4()), "correlation_id": correlation_id, "target_system": target_system,
         "kind": kind, "severity": severity, "asset_id": asset_id, "asset_type": asset_type, "title": title, "summary": summary,
@@ -337,6 +354,9 @@ def retry_message(log_id: int) -> PublishResult | None:
         if m is None or m.direction != "outbound":
             return None
         body, system, protocol = dict(m.request_body or {}), m.system, m.protocol
+        if body.get("data_class") not in OUTBOUND_DATA_CLASSES:  # messages built before the label mapping existed (rejected 422 by receivers)
+            body["data_class"], body["evidence"] = outbound_data_class(body.get("data_class"), body.get("evidence"))
+            m.request_body, m.request_checksum = body, body_checksum(body)
         m.status, m.error = "sending", None
     if not body:
         return None

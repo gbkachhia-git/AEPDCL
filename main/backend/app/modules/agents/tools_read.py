@@ -348,7 +348,7 @@ def rms_feeder_profile(ctx: ToolCtx, a: FeederIn) -> ToolOut:
     vs = [p["v_pu"] for p in prof if p.get("v_pu")]
     out = {"feeder_id": a.feeder_id, "head": head, "profile": prof, "min_v_pu": num(min(vs), 4) if vs else None, "max_v_pu": num(max(vs), 4) if vs else None,
            "voltage_drop_pu": num((head or {}).get("v_pu", 0) - min(vs), 4) if vs and head and head.get("v_pu") else None}
-    return ToolOut(out, f"{len(prof)} DT(s) on {a.feeder_id}; minimum {out['min_v_pu']} pu" + (f", drop {out['voltage_drop_pu']} pu from the head" if out["voltage_drop_pu"] is not None else ""),
+    return ToolOut(out, f"{len(prof)} DT(s) on {a.feeder_id}; " + (f"minimum {out['min_v_pu']} pu" if out["min_v_pu"] is not None else "no DT voltage reading (de-energised or no telemetry)") + (f", drop {out['voltage_drop_pu']} pu from the head" if out["voltage_drop_pu"] is not None else ""),
                    data_class="measured", evidence={"source": "telemetry_latest", "as_of": utc_iso(anchor(ctx.db))})
 
 

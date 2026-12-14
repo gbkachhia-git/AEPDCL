@@ -23,4 +23,4 @@ Raise the voltage level, balance phase loads, improve power factor with capacito
 Replace faulty meters, prioritise smart-meter installation on high-loss DTs, perform inspections where the energy balance fails repeatedly, and match billing data with meter data.
 
 ## 6. Prioritisation
-Rank feeders and DTs by loss energy (kWh) rather than percentage alone, because a high percentage on a small asset has little financial effect. Show hotspots on the map and report them by zone, circle and division.
+Rank feeders and DTs by loss energy (kWh) rather than percentage alone, because a high percentage on a small asset has little financial effect. Show hotspots on the map and report them by region, zone, circle and division.

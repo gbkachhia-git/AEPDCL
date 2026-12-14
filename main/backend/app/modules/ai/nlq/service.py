@@ -30,6 +30,7 @@ from app.core.db import get_engine
 from app.core.deps import scope_unit_ids
 from app.core.principal import Principal
 from app.models.assets import OrgUnit
+from app.modules.assets.orgref import OrgIndex, load_index
 from app.modules.ai.chat import store as chat_store
 from app.modules.ai.llm import LLMError, get_provider, mode_label
 from app.modules.ai.models import NlqHistory
@@ -45,37 +46,58 @@ ROW_CAP = 1000
 
 # ---------------------------------------------------------------------------------------------- resolver / context
 class DbResolver:
-    """Resolves names the user typed (zone 1, substation 3, an org-unit name) against the live DB."""
+    """Resolves names the user typed against the live DB: org units by NAME ("Pune Zone", "in Baramati", "Rastapeth Urban Circle") or
+    ORDINAL alias ("Zone 1", "Region 1", "Circle 3" = Nth unit of that level by unit_id) — see `modules.assets.orgref` — and substations."""
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, user: Principal | None = None):
         self.db = db
-        self._units: list[dict[str, Any]] | None = None
+        self._idx: OrgIndex | None = None
         self._subs: list[tuple[str, str]] | None = None
+        self._problems: list[dict[str, Any]] = []
+        self._covers: set[str] = set()  # unit ids ABOVE the user's scope root: a filter on them cannot narrow the user's data
+        if user is not None and getattr(user, "scope_unit_id", None) is not None:
+            by_id = {u.id: u for u in db.scalars(select(OrgUnit))}
+            cur, hops = by_id.get(user.scope_unit_id), 0
+            cur = by_id.get(cur.parent_id) if cur is not None and cur.parent_id else None
+            while cur is not None and hops < 12:
+                self._covers.add(cur.unit_id)
+                cur, hops = (by_id.get(cur.parent_id) if cur.parent_id else None), hops + 1
+
+    def index(self) -> OrgIndex:
+        if self._idx is None:
+            self._idx = load_index(self.db)
+        return self._idx
 
     def _all_units(self) -> list[dict[str, Any]]:
-        if self._units is None:
-            self._units = [{"id": u.id, "unit_id": u.unit_id, "name": u.name, "level": u.level} for u in self.db.scalars(select(OrgUnit))]
-        return self._units
+        return list(self.index().units)
+
+    def _dict(self, r) -> dict[str, Any]:
+        u = {**r.unit}
+        if r.alias:
+            u["alias"] = r.alias
+        if r.message:
+            u["note"] = r.message
+        if u.get("unit_id") in self._covers:
+            u["covers_scope"] = True
+            u["note"] = (u.get("note", "") + f" {u['name']} contains your whole data scope, so it does not narrow the result.").strip()
+        return u
 
     def org_unit(self, level: str, token: str) -> dict[str, Any] | None:
-        units = self._all_units()
-        if level == "code":
-            return next((u for u in units if u["unit_id"].upper() == token.upper()), None)
-        n = int(token)
-        cands = [u for u in units if u["level"] == level]
-        for u in cands:  # by display name ("Zone 1")
-            if re.search(rf"\b{re.escape(level)}\s*0*{n}\b", u["name"].lower()):
-                return u
-        suffix = {"zone": "", "circle": "C", "division": "D", "subdivision": "S"}.get(level, "")
-        matches = [u for u in cands if (u["unit_id"].upper() == f"Z{n}" if level == "zone" else u["unit_id"].upper().endswith(f"-{suffix}{n}"))]
-        return matches[0] if len(matches) == 1 else None
+        idx = self.index()
+        r = idx.resolve(token) if level == "code" else idx.resolve(f"{level} {token}")
+        return self._dict(r) if r.status == "found" else None
+
+    def org_message(self, level: str, token: str) -> str:
+        return self.index().resolve(f"{level} {token}").message
 
     def org_by_name(self, text_: str) -> list[dict[str, Any]]:
-        out = []
-        for u in self._all_units():
-            nm = u["name"].lower()
-            if len(nm) >= 5 and nm in text_ and not re.fullmatch(r"(zone|circle|division|subdivision)\s*\d+", nm):
-                out.append({**u})
+        found, problems = self.index().find_in_text(text_)
+        self._problems = [{"status": p.status, "query": p.query, "message": p.message,
+                           "options": [f"Filter only {c['name']}" for c in p.candidates[:4]]} for p in problems]
+        return [self._dict(r) for r in found]
+
+    def org_problems(self) -> list[dict[str, Any]]:
+        out, self._problems = self._problems, []
         return out
 
     def substations(self) -> list[tuple[str, str]]:
@@ -114,10 +136,14 @@ BUILDERS = {
     "rank": sqlbuild.build_rank, "list": sqlbuild.build_rank, "compare": sqlbuild.build_compare, "count_events": sqlbuild.build_count_events,
     "losses": sqlbuild.build_losses, "stale": sqlbuild.build_stale, "inventory": sqlbuild.build_inventory, "alerts": sqlbuild.build_alerts,
     "total": sqlbuild.build_total, "peak": sqlbuild.build_peak, "energy_total": sqlbuild.build_energy_total,
+    "affected_consumers": sqlbuild.build_affected_consumers,
 }
 
 
 def build(st: QueryState, ctx: sqlbuild.PlanCtx, db: Session) -> sqlbuild.Built:
+    if any(f.get("covers_scope") for f in st.filters):  # an org filter above the user's scope root is a no-op (the scope itself is injected later)
+        st = st.copy()
+        st.filters = [f for f in st.filters if not f.get("covers_scope")]
     if st.intent == "profile":
         n = db.execute(text("SELECT count(*) FROM assets WHERE deleted_at IS NULL AND asset_type = ANY(:t)"),
                        {"t": list(sqlbuild.ENTITIES[st.entity].types or ("substation",))}).scalar()
@@ -145,8 +171,42 @@ def _ids_of(built: sqlbuild.Built | None, res: ExecResult) -> list[str]:
     return [str(r[i]) for r in res.rows if r[i] is not None][:500]
 
 
+_WRITE_REQUEST_RE = re.compile(
+    r"^\W*(?:please\s+|can you\s+|could you\s+)?(?:drop|delete|truncate|erase|wipe|alter|insert|update|grant|revoke|create)\b\s+"
+    r"(?:\w+\s+){0,2}?(?:table|tables|database|schema|from|into|all|every|everything|records?|rows?|data|users?|assets?|alerts?|outages?|set|where|index|view)\b"
+    r"|;\s*(?:drop|delete|truncate|update|insert|alter)\b", re.I)
+
+
 def _error(code: str, message: str, hint: str | None = None) -> dict[str, Any]:
     return {"code": code, "message": message, "hint": hint}
+
+
+def _nearest_hint(db: Session, user: Principal, st: QueryState, ctx: sqlbuild.PlanCtx, catalog: Catalog) -> str | None:
+    """For an empty threshold query ("loading > 100 %": nothing matches) report the closest real value, so the answer says what the data
+    does contain instead of a bare "no rows". Same builder/validator/executor; never raises."""
+    try:
+        st2 = st.copy()
+        st2.threshold, st2.limit = None, 1
+        if st2.metric == "transformer_loading":  # this builder defaults a missing threshold to > 80 %: ask for "anything above 0"
+            st2.threshold = {"op": ">", "value": 0.0, "unit": "%"}
+        b = build(st2, ctx, db)
+        _, _, _, r = _run_sql(db, user, b.sql, catalog)
+        if not r.rows:
+            return None
+        ycol = (b.chart.get("y") or [None])[0]
+        if ycol not in r.columns:
+            return None
+        row = dict(zip(r.columns, r.rows[0]))
+        val = row.get(ycol)
+        if not isinstance(val, (int, float)):
+            return None
+        label, unit = b.labels.get(ycol, (ycol.replace("_", " "), ""))
+        who = row.get(b.id_column or "asset_id") or row.get("name")
+        op = {">": "above", ">=": "at or above", "<": "below", "<=": "at or below"}.get(str(st.threshold.get("op")), "matching")
+        return (f"Nothing is {op} {st.threshold.get('value'):g}{(' ' + unit) if unit else ''}: the closest value in the database is {label.lower()} "
+                f"{val:g}{(' ' + unit) if unit else ''}" + (f" at {who}." if who else "."))
+    except Exception:  # noqa: BLE001 - a hint must never break the answer
+        return None
 
 
 def answer(db: Session, user: Principal, question: str, session_id: str | None = None, *, chart: str | None = None) -> dict[str, Any]:
@@ -177,6 +237,15 @@ def answer(db: Session, user: Principal, question: str, session_id: str | None =
     res: ExecResult | None = None
     llm_note: str | None = None
     done = False
+
+    # ---------------------------------------------------------------- 0) write / DDL requests are refused before anything is planned or sent to a model
+    if _WRITE_REQUEST_RE.search(question):
+        msg = "This assistant is read-only: it can only answer questions with SELECT queries, so it will not delete, change, drop or create anything in the database."
+        out.update(status="blocked", explanation=msg, error=_error("read_only", msg, "Ask for the data instead, e.g. 'Show the open alerts'."),
+                   suggestions=parser.HELP_EXAMPLES[:4])
+        audit.record(db, user, "nlq.sql_blocked", "question", None, detail={"code": "read_only", "question": question[:300]}, outcome="denied")
+        done = True
+        want_llm = False
 
     # ---------------------------------------------------------------- 1) LLM path (optional)
     if want_llm:
@@ -213,7 +282,7 @@ def answer(db: Session, user: Principal, question: str, session_id: str | None =
     if not done:
         if llm_note:
             out["notes"].append(llm_note)
-        pr = parser.plan(question, prev, DbResolver(db), prev_ids)
+        pr = parser.plan(question, prev, DbResolver(db, user), prev_ids)
         if not pr.understood or pr.state is None:
             c = pr.clarification or {"message": "I could not understand the question.", "options": parser.HELP_EXAMPLES[:5]}
             out.update(status="clarify", explanation=c["message"], suggestions=c.get("options", []),
@@ -245,6 +314,23 @@ def answer(db: Session, user: Principal, question: str, session_id: str | None =
                     msg = f"No data exists for {new_state.time['date']}: the telemetry in the database covers {span}."
                     out["notes"].append(msg)
                     out["explanation"] = msg
+                if out["status"] == "empty" and new_state.ids:
+                    # a named asset that does not exist is reported as such (never "no rows" / never invented)
+                    try:
+                        _v, _e, _s, ex = _run_sql(db, user, f"SELECT asset_id FROM assets WHERE asset_id IN ({sqlbuild.in_list(new_state.ids[:20])}) LIMIT 50", catalog)
+                        known = {str(r[0]) for r in ex.rows}
+                    except Exception:  # noqa: BLE001 - the hint is optional
+                        known = set(new_state.ids)
+                    missing = [i for i in new_state.ids if i not in known]
+                    if missing:
+                        msg = f"There is no asset {', '.join(missing)} in the data you can access, so there is nothing to report. Check the asset id or try 'Show the top 10 {new_state.entity.replace('_', ' ') if new_state.entity else 'asset'}s by loading'."
+                        out["notes"].append(msg)
+                        out["explanation"] = msg
+                if out["status"] == "empty" and new_state.threshold and new_state.intent in ("rank", "list"):
+                    hint = _nearest_hint(db, user, new_state, ctx, catalog)  # "nothing is above 100 % - the highest is X at 38 %" instead of a bare "no rows"
+                    if hint:
+                        generic = " Try a lower threshold, a longer period, or remove a filter."
+                        out["explanation"] = out["explanation"].replace(generic, "") + " " + hint
                 state_blob["query"] = new_state.to_dict()
                 state_blob["result_ids"] = _ids_of(built, res)
                 state_blob.pop("llm", None)

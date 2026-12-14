@@ -1,6 +1,6 @@
 """Deterministic, electrically coherent test dataset for AI-CORE (NLQ) tests.
 
-6 substations (SS01-03 in Zone 1, SS04-06 in Zone 2) x 2 PTRs x 3 feeders x 4 DTs x 2 meters  (+3 solar plants),
+6 substations (SS01-03 in Pune Zone = "Zone 1", SS04-06 in Baramati Zone = "Zone 2"; both under Pune Region) x 2 PTRs x 3 feeders x 4 DTs x 2 meters  (+3 solar plants),
 5 days of 15-minute telemetry ending at a FIXED data clock (ANCHOR), so every expectation is reproducible.
 Feeders/DTs deliberately have NO org_unit_id (like synced data may) so the substation fallback path is exercised.
 Overrides at the anchor create known situations: DT-0003 overloaded (112.4 %), PTR-SS02-1 at 86 %, FDR-SS04-02 at 104 %.
@@ -28,10 +28,12 @@ STALE_METERS = [f"MTR-{i:06d}" for i in range(1, 13)]  # silent for 30 h
 def build(db: Session) -> dict:
     rng = np.random.RandomState(42)
     # ---------------- org units
-    units = [("DISCOM-01", "Demo DISCOM", "discom", None), ("Z1", "Zone 1", "zone", "DISCOM-01"), ("Z2", "Zone 2", "zone", "DISCOM-01"),
-             ("Z1-C1", "Circle 1", "circle", "Z1"), ("Z2-C1", "Circle 3", "circle", "Z2"), ("Z1-C1-D1", "Division 1", "division", "Z1-C1"),
-             ("Z2-C1-D1", "Division 5", "division", "Z2-C1"), ("Z1-C1-D1-S1", "Subdivision 1", "subdivision", "Z1-C1-D1"),
-             ("Z2-C1-D1-S1", "Subdivision 9", "subdivision", "Z2-C1-D1")]
+    units = [("DISCOM-01", "MSEDCL (synthetic demo)", "discom", None), ("R1", "Pune Region", "region", "DISCOM-01"),
+             ("Z1", "Pune Zone", "zone", "R1"), ("Z2", "Baramati Zone", "zone", "R1"),
+             ("Z1-C1", "Rastapeth Urban Circle", "circle", "Z1"), ("Z2-C1", "Baramati Circle", "circle", "Z2"),
+             ("Z1-C1-D1", "Rastapeth Division", "division", "Z1-C1"), ("Z2-C1-D1", "Baramati Division", "division", "Z2-C1"),
+             ("Z1-C1-D1-S1", "Shivajinagar Sub-division", "subdivision", "Z1-C1-D1"),
+             ("Z2-C1-D1-S1", "Baramati Urban Sub-division", "subdivision", "Z2-C1-D1")]
     ids: dict[str, int] = {}
     for uid, name, level, parent in units:
         o = OrgUnit(unit_id=uid, name=name, level=level, parent_id=ids.get(parent) if parent else None)

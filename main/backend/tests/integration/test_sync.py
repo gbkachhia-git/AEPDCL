@@ -26,7 +26,55 @@ def test_asset_counts_equal_simulator_per_type(synced, sim, db):
 
 def test_org_hierarchy_levels(synced, db):
     lv = Counter(dict(db.execute(select(OrgUnit.level, func.count()).group_by(OrgUnit.level)).all()))
-    assert lv["discom"] == 1 and lv["zone"] == 2 and lv["circle"] == 4 and lv["division"] == 8 and lv["subdivision"] == 16
+    assert lv["discom"] == 1 and lv["region"] == 1 and lv["zone"] == 2 and lv["circle"] == 4 and lv["division"] == 8 and lv["subdivision"] == 16
+    assert db.scalar(select(func.count()).select_from(Asset).where(Asset.asset_type == "substation", Asset.org_unit_id.is_not(None))) == 10
+
+
+def test_org_units_mirror_simulator_hierarchy_with_region_parents(synced, sim, db):
+    def flat(n, parent, out):
+        out[n["unit_id"]] = (n["level"], n["name"], parent)
+        for c in n.get("children") or []:
+            flat(c, n["unit_id"], out)
+        return out
+
+    hier = sim.get("/network/hierarchy").json()
+    want = flat(hier, None, {})
+    units = {u.id: u for u in db.scalars(select(OrgUnit))}
+    got = {u.unit_id: (u.level, u.name, units[u.parent_id].unit_id if u.parent_id in units else None) for u in units.values()}
+    assert got == want and len(want) == 32
+    assert got["R1"] == ("region", "Pune Region", "DISCOM-01") and got["Z1"][2] == "R1" and got["Z2"][2] == "R1"
+    root = next(u for u in units.values() if u.parent_id is None)
+    assert root.attrs["level_labels"]["region"] == hier["level_labels"]["region"]
+
+
+def test_resync_reparents_zones_under_new_region_and_reconcile_removes_nothing(synced, db):
+    """A main DB synced BEFORE the Region level existed has zones directly under the DISCOM and no R1: the next sync must create R1,
+    move the zones (updates, no duplicates) and must not mark any asset removed."""
+    root = db.scalar(select(OrgUnit).where(OrgUnit.parent_id.is_(None)))
+    r1 = db.scalar(select(OrgUnit).where(OrgUnit.unit_id == "R1"))
+    zones = list(db.scalars(select(OrgUnit).where(OrgUnit.level == "zone")))
+    for z in zones:  # emulate the old layout
+        z.parent_id = root.id
+    db.flush()
+    db.delete(r1)
+    db.commit()
+    assert db.scalar(select(func.count()).select_from(OrgUnit).where(OrgUnit.level == "region")) == 0
+    c = runtime.sim_client()
+    try:
+        with session_scope() as s:
+            out = sync.run_master_sync(s, c, ["gis"], by="pytest-region")
+    finally:
+        c.close()
+    assert out["gis"]["status"] in ("ok", "partial"), out
+    db.expire_all()
+    run = db.scalar(select(IntegrationRun).where(IntegrationRun.triggered_by == "pytest-region", IntegrationRun.connector_key == "sim-gis"))
+    ou = run.detail["org_units"]
+    assert ou["inserted"] == 1 and ou["updated"] == 2 and ou["errors"] == 0, ou
+    assert run.detail["reconciled"]["assets_removed"] == 0 and run.detail["reconciled"]["connections_removed"] == 0, run.detail["reconciled"]
+    units = {u.id: u for u in db.scalars(select(OrgUnit))}
+    assert len(units) == 32
+    assert {u.unit_id: units[u.parent_id].unit_id for u in units.values() if u.level == "zone"} == {"Z1": "R1", "Z2": "R1"}
+    assert db.scalar(select(func.count()).select_from(Asset).where(Asset.attrs["removed_at_source"].as_boolean().is_(True))) == 0
     assert db.scalar(select(func.count()).select_from(Asset).where(Asset.asset_type == "substation", Asset.org_unit_id.is_not(None))) == 10
 
 

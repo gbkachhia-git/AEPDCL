@@ -11,6 +11,13 @@ export interface BuiltChart {
 
 const num = (v: CellValue): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+/** Short axis label: "FDR-SS05-05 11 kV feeder" -> "FDR-SS05-05" when the row's asset id is the name's first word; "(synthetic)" suffixes are dropped. */
+export function axisLabel(text: string, assetId?: CellValue): string {
+  let t = text.replace(/\s*\(synthetic\)\s*$/i, '').trim();
+  if (typeof assetId === 'string' && assetId && t.startsWith(assetId) && t.length > assetId.length) t = assetId;
+  return t;
+}
+
 export function canChart(desc: ChartDesc | null | undefined, rows: CellValue[][]): boolean {
   return !!desc && desc.type !== 'table' && !!desc.x && !!desc.y?.length && rows.length > 0;
 }
@@ -35,11 +42,18 @@ export function buildChart(desc: ChartDesc, columns: ColumnMeta[], rows: CellVal
     grid: { left: 56, right: 24, top: title ? 56 : 36, bottom: 64, containLabel: true },
     legend: { top: title ? 26 : 4, type: 'scroll' },
   };
+  const idIdx = names.indexOf('asset_id');
+  const xLabel = (r: CellValue[]) => axisLabel(String(r[xi]), idIdx >= 0 ? r[idIdx] : undefined);
+  // a legend with a single entry only repeats the y-axis title (and collided with it): show it for several series only
+  const withLegend = (n: number) => {
+    if (n > 1) base.grid = { ...(base.grid as object), top: title ? 84 : 64 };
+    else base.legend = { show: false };
+  };
 
   if (type === 'pie') {
     const yi = names.indexOf(desc.y[0]);
     if (yi < 0) return null;
-    const data = rows.filter((r) => num(r[yi]) !== null).slice(0, 40).map((r) => ({ name: String(r[xi]), value: num(r[yi]) }));
+    const data = rows.filter((r) => num(r[yi]) !== null).slice(0, 40).map((r) => ({ name: xLabel(r), value: num(r[yi]) }));
     return { type, option: { ...base, tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' }, series: [{ type: 'pie', radius: ['35%', '65%'], data, label: { formatter: '{b}' } }] } };
   }
 
@@ -49,6 +63,7 @@ export function buildChart(desc: ChartDesc, columns: ColumnMeta[], rows: CellVal
     const yi = names.indexOf(desc.y[0]);
     if (yi < 0) return null;
     const xs = [...new Set(rows.map((r) => String(r[xi])))];
+    withLegend(new Set(rows.map((r) => String(r[seriesIdx]))).size);
     const groups = new Map<string, Map<string, number | null>>();
     rows.forEach((r) => {
       const k = String(r[seriesIdx]);
@@ -67,12 +82,13 @@ export function buildChart(desc: ChartDesc, columns: ColumnMeta[], rows: CellVal
     };
   }
 
-  const xs = rows.map((r) => String(r[xi]));
+  const xs = rows.map((r) => xLabel(r));
   const series = desc.y
     .map((y) => ({ y, i: names.indexOf(y) }))
     .filter((s) => s.i >= 0)
     .map((s) => ({ name: label(s.y), type: kind, showSymbol: xs.length < 30, data: rows.map((r) => num(r[s.i])) }));
   if (!series.length) return null;
+  withLegend(series.length);
   return {
     type,
     option: {

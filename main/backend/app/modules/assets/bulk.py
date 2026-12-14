@@ -64,11 +64,11 @@ def bulk_upsert(db: Session, actor: Principal, payload: dict[str, Any], *, valid
                 out["org_units"]["updated"] += 1
             else:
                 out["org_units"]["skipped"] += 1
-        pending = rest if len(rest) < len(pending) else []
-        if rest and len(rest) == len(pending):
+        if rest and len(rest) == len(pending):  # no progress this round → the remaining parents do not exist
             for raw in rest:
                 out["org_units"]["errors"].append({"unit_id": raw.get("unit_id") if isinstance(raw, dict) else raw.unit_id, "error": "unknown parent_unit_id"})
             break
+        pending = rest
     unit_ids = {u: o.id for u, o in existing_units.items()}
 
     # ---------------- assets

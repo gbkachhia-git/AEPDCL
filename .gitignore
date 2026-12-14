@@ -29,3 +29,6 @@ htmlcov/
 deploy_state
 venv-e2e/
 
+
+# TypeScript incremental build info
+*.tsbuildinfo

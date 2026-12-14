@@ -14,6 +14,7 @@ from app.models.assets import Asset, Consumer, OrgUnit
 from app.models.security import User
 from app.modules.assets import bulk, connectivity, geo, hierarchy
 from app.modules.assets import service as svc
+from app.modules.assets.constants import ORG_LEVEL_RANK
 from app.modules.assets.schemas import (
     AssetCreate, AssetUpdate, BulkUpsertIn, ConnectionIn, MaintenanceIn, MaintenanceUpdate, OrgUnitIn, OrgUnitUpdate, StateIn, SwitchIn,
 )
@@ -201,7 +202,8 @@ def connection_state(cid: int, body: StateIn, user: Principal = Depends(require_
 @router.get("/hierarchy/tree")
 def hierarchy_tree(root: str | None = Query(None, description="org unit_id or asset_id; default = top level"), depth: int = Query(2, ge=0, le=8),
                    limit: int = Query(500, ge=1, le=5000), user: Principal = Depends(require_any("assets:read", "dashboard:read")), db: Session = Depends(get_db)):
-    return {"nodes": hierarchy.build_tree(db, user, root, depth, limit), "depth": depth, "data_class": "measured", "source": "asset registry"}
+    return {"nodes": hierarchy.build_tree(db, user, root, depth, limit), "depth": depth, "level_labels": svc.level_labels(db),
+            "data_class": "measured", "source": "asset registry"}
 
 
 def _unit_out(u: OrgUnit, parent_unit: str | None) -> dict:
@@ -216,7 +218,7 @@ def list_org_units(level: str | None = None, parent: str | None = None, user: Pr
     items = [_unit_out(u, units[u.parent_id].unit_id if u.parent_id in units else None) for u in units.values()
              if (scope is None or u.id in scope) and (not level or u.level == level) and
              (not parent or (u.parent_id in units and units[u.parent_id].unit_id == parent))]
-    return {"items": sorted(items, key=lambda x: (x["level"], x["unit_id"]))}
+    return {"items": sorted(items, key=lambda x: (ORG_LEVEL_RANK.get(x["level"], 99), x["unit_id"])), "level_labels": svc.level_labels(db)}
 
 
 def _parent_id(db: Session, unit_id: str | None) -> int | None:

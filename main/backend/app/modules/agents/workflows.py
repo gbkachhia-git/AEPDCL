@@ -270,6 +270,7 @@ def wf_executive_summary(ctx: RunContext, params: dict, objective: Optional[str]
     done: list[dict] = []
     proposals: list[str] = []
     investigated = 0
+    seen_outage_feeders: set[str] = set()
     for it in issues:
         if investigated >= max_issues:
             break
@@ -278,7 +279,13 @@ def wf_executive_summary(ctx: RunContext, params: dict, objective: Optional[str]
             continue
         wf_name, key = sub
         if it["type"] == "outage":
-            p = {"feeder_id": it.get("feeder_id") or it["asset_id"], "_embedded": True}
+            fid = it.get("feeder_id") or it["asset_id"]
+            if fid in seen_outage_feeders:  # the OMS also lists the DT-level outages nested inside a feeder outage: one investigation / one proposal per feeder
+                ctx.note("orchestrator", f"Skipped {it['asset_id']}: already covered by the outage investigation of feeder {fid}", output={"issue": it, "feeder_id": fid},
+                         summary=f"nested outage on {it['asset_id']} (same feeder {fid})", kind="plan")
+                continue
+            seen_outage_feeders.add(fid)
+            p = {"feeder_id": fid, "_embedded": True}
         elif it["type"] == "overload":
             if it["asset_type"] not in ("distribution_transformer", "power_transformer"):
                 continue
@@ -286,11 +293,14 @@ def wf_executive_summary(ctx: RunContext, params: dict, objective: Optional[str]
         else:
             p = {key: it.get("feeder_id") or it["asset_id"], "_embedded": True}
         ctx.note("orchestrator", f"Investigating issue {investigated + 1}: {it['title']}", output={"workflow": wf_name, "params": p, "issue": it}, summary=f"{wf_name} for {it['asset_id']}", kind="plan")
+        ctx.plan_locked = True  # the executive summary keeps its own plan; sub-workflow plans are recorded as sub-plans only
         try:
             res = WORKFLOWS[wf_name](ctx, p, None)
         except StepFailed as e:
             res = {"summary": f"investigation failed: {e}", "result": {}, "proposals": []}
             ctx.note("orchestrator", f"Investigation of {it['asset_id']} failed", output={"error": str(e)}, summary=str(e), kind="plan")
+        finally:
+            ctx.plan_locked = False
         investigated += 1
         done.append({"issue": it, "workflow": wf_name, "summary": res.get("summary"), "result": res.get("result"), "proposals": res.get("proposals", [])})
         proposals += res.get("proposals", [])
@@ -389,6 +399,8 @@ def route_objective(objective: str, llm: Any = None) -> tuple[str, dict, bool]:
         return "voltage_violation", params, False
     if any(w in low for w in ("loss", "losses", "theft", "energy balance", "at&c")):
         return "high_power_loss", params, False
+    if params.get("asset_id"):  # "Why is DT-0169 so high?" - a named transformer with no other cue: check its loading (says honestly when it is NOT overloaded)
+        return "transformer_overload", params, False
     return "investigate", params, False
 
 

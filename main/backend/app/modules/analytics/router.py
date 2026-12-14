@@ -73,7 +73,7 @@ def losses_summary(range: Optional[str] = Query("24h"), frm: Optional[datetime] 
     if scope in (None, "network") and b.hourly["delivered"].size:
         k["delivered_to_meters_kwh"] = float(b.hourly["delivered"].sum())
     return _ok({"data_class": "calculated", "scope": {"kind": sc["kind"], "id": sc["id"], "name": sc["name"]}, "window": b.window.to_dict(), "kpis": k,
-                "by_level": by_level, "regions": {lv: L.regions(b, lv) for lv in ("zone", "circle", "division")},
+                "by_level": by_level, "regions": {lv: L.regions(b, lv) for lv in ("region", "zone", "circle", "division")},
                 "validation": b.validation, "billing": b.billing, "excluded": b.excluded[:30], "warnings": b.warnings,
                 "thresholds_pct": {lv: {"warning": w, "critical": c} for lv, (w, c) in b.cfg.thresholds.items()},
                 "atc_basis": "AT&C = (1 - billed/input) x 100 assuming 100% collection efficiency (no collection data integrated)",
@@ -176,7 +176,7 @@ def losses_load_factor(scope: Optional[str] = None, range: Optional[str] = Query
 
 
 @router.get("/losses/regions")
-def losses_regions(group_by: str = Query("zone", pattern="^(zone|circle|division)$"), range: Optional[str] = Query("24h"), frm: Optional[datetime] = Query(None, alias="from"),
+def losses_regions(group_by: str = Query("zone", pattern="^(region|zone|circle|division)$"), range: Optional[str] = Query("24h"), frm: Optional[datetime] = Query(None, alias="from"),
                    to: Optional[datetime] = None, user: Principal = Depends(_read), db: Session = Depends(get_db)):
     b = _bundle(db, user, range, frm, to)
     return _ok({"data_class": "calculated", "group_by": group_by, "items": L.regions(b, group_by), "window": b.window.to_dict()})

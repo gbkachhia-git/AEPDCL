@@ -247,12 +247,16 @@ class RunContext:
         self._finish(seq, agent, kind, kind, status="ok", duration_ms=0.0, output=output, summary=summary or title, audit_action=f"agent.{kind}")
         return seq
 
+    plan_locked: bool = False  # True while an embedded sub-workflow runs inside a parent run (D6): it must not replace the parent's plan
+
     def set_plan(self, plan: list[dict[str, Any]]) -> None:
-        with session_scope() as db:
-            r = db.get(AgentRun, self.run_id)
-            if r is not None:
-                r.plan = clip(plan)
-        self.note("orchestrator", "Execution plan", output={"plan": plan}, summary=" → ".join(f"{p.get('agent')}:{p.get('task')}" for p in plan), kind="plan")
+        if not self.plan_locked:
+            with session_scope() as db:
+                r = db.get(AgentRun, self.run_id)
+                if r is not None:
+                    r.plan = clip(plan)
+        self.note("orchestrator", "Sub-plan" if self.plan_locked else "Execution plan", output={"plan": plan},
+                  summary=" → ".join(f"{p.get('agent')}:{p.get('task')}" for p in plan), kind="plan")
 
 
 # ------------------------------------------------------------------------------------------------ run lifecycle

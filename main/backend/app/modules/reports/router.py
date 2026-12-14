@@ -35,7 +35,7 @@ Fmt = Literal["pdf", "xlsx", "csv", "zip"]
 
 
 class ParamsIn(BaseModel):
-    """`params`: {range: 15m|1h|6h|12h|24h|7d|30d|90d|custom, from, to, scope_type: network|zone|circle|division|subdivision|substation|feeder|asset, scope_id, options:{…per report…}}"""
+    """`params`: {range: 15m|1h|6h|12h|24h|7d|30d|90d|custom, from, to, scope_type: network|region|zone|circle|division|subdivision|substation|feeder|asset, scope_id, options:{…per report…}}"""
     report_id: str
     params: dict[str, Any] = Field(default_factory=dict)
 

@@ -8,7 +8,8 @@ Two independent web applications built for the APEPDCL AI-enabled utility analyt
 | **Grid simulator portal** | http://localhost:3001 (API `:8001/docs`) | Synthetic DISCOM network (10 substations, 50 feeders, 200 DTs, 2 000 meters, solar, BESS) generating physically consistent telemetry, scenarios, switching, history; also the "external systems" (SCADA/GIS/AMI/OMS/Billing/ERP/Asset-Mgmt) the platform integrates with, including receivers for its outbound AI insights |
 
 The simulator never touches the platform's database: telemetry reaches the platform only through MQTT/REST/WebSocket, exactly as real IT/OT systems would deliver it, and AI insights flow back to receiver endpoints that store them.
-All geography and assets are **synthetic** (around Ahmedabad) and do not represent real DISCOM assets.
+All geography and assets are **synthetic** (around Pune by default) and do not represent real DISCOM assets.
+The organisation follows the MSEDCL structure **DISCOM → Region → Zone → Circle → Division → Sub-division → Substation** with placeholder names (e.g. "Pune Region", "Pune Zone", "Baramati Zone"); the main platform ingests it through the master sync and understands both names and ordinals ("Zone 1") in the NLQ/Copilot.
 
 ## Start (Docker)
 

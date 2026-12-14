@@ -8,9 +8,9 @@ interface Opt {
   label: string;
 }
 
-const ORG_LEVELS = ['zone', 'circle', 'division', 'subdivision'];
+const ORG_LEVELS = ['region', 'zone', 'circle', 'division', 'subdivision'];
 
-/** Picks the id for a non-network scope: org units (zone…subdivision), substations, feeders, or a searchable single asset. */
+/** Picks the id for a non-network scope: org units (region…sub-division), substations, feeders, or a searchable single asset. */
 export function ScopePicker({ scopeType, value, onChange }: { scopeType: string; value: string | null; onChange: (id: string | null) => void }) {
   const [q, setQ] = useState('');
   const [dq, setDq] = useState('');

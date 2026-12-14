@@ -38,7 +38,7 @@ import {
   validateScenario,
   type CatalogEntry,
 } from './scenarioForm'
-import { coerceLike, plannedAssetCount, validateNetworkConfig } from './netConfig'
+import { coerceLike, configFieldLabel, hierarchyTitle, mergeLabels, plannedAssetCount, validateNetworkConfig } from './netConfig'
 
 describe('loading / voltage colour classification (docs/05 §5)', () => {
   it('classifies loading: <80 normal, 80–90 warning, 90–100 high, >100 critical', () => {
@@ -271,11 +271,11 @@ describe('timestamps from the backend (ISO or epoch seconds)', () => {
 
 describe('network config validation', () => {
   const good = {
-    zones: 2, circles: 4, divisions: 8, subdivisions_per_division: 2, substations: 10,
+    regions: 1, zones: 2, circles: 4, divisions: 8, subdivisions_per_division: 2, substations: 10,
     power_transformers_per_substation: 3, feeders: 50, distribution_transformers: 200,
     meters: 2000, consumers: 2000, solar: 10, bess: 2,
     category_mix: { residential: 0.5, commercial: 0.2, industrial: 0.2, agricultural: 0.1 },
-    centre_lat: 23.0225, centre_lon: 72.5714, radius_km: 25, seed: 42,
+    centre_lat: 18.5204, centre_lon: 73.8567, radius_km: 25, seed: 42,
   }
   it('accepts the default demonstration network', () => {
     expect(validateNetworkConfig(good)).toEqual({})
@@ -291,6 +291,23 @@ describe('network config validation', () => {
     expect(validateNetworkConfig({ ...good, substations: 0 }).substations).toBeTruthy()
     expect(validateNetworkConfig({ ...good, solar: 0, bess: 0 })).toEqual({}) // DER may be zero
     expect(validateNetworkConfig({ ...good, substations: 1.5 }).substations).toBeTruthy()
+  })
+  it('validates the region level (regions <= zones, whole number >= 1)', () => {
+    expect(validateNetworkConfig({ ...good, regions: 2 })).toEqual({})
+    expect(validateNetworkConfig({ ...good, regions: 3 }).zones).toMatch(/zone per region/)
+    expect(validateNetworkConfig({ ...good, regions: 0 }).regions).toBeTruthy()
+    expect(validateNetworkConfig({ ...good, regions: 1.5 }).regions).toBeTruthy()
+    const { regions: _drop, ...legacy } = good // older backend without `regions`
+    expect(validateNetworkConfig(legacy)).toEqual({})
+  })
+  it('names levels with the configured labels', () => {
+    expect(hierarchyTitle()).toBe('DISCOM → Region → Zone → Circle → Division → Sub-division → Substation')
+    expect(hierarchyTitle({ zone: 'Area', subdivision: 'Sub-div' })).toBe('DISCOM → Region → Area → Circle → Division → Sub-div → Substation')
+    expect(configFieldLabel('regions')).toBe('Regions')
+    expect(configFieldLabel('zones', { zone: 'Area' })).toBe('Areas')
+    expect(configFieldLabel('subdivisions_per_division')).toBe('Sub-divisions per division')
+    expect(configFieldLabel('feeders')).toBeNull()
+    expect(mergeLabels(null).region).toBe('Region')
   })
   it('flags geographic and mix errors', () => {
     expect(validateNetworkConfig({ ...good, centre_lat: 123 }).centre_lat).toBeTruthy()

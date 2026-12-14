@@ -15,6 +15,11 @@ os.environ["LOG_LEVEL"] = "WARNING"
 os.environ["LOG_JSON"] = "false"
 os.environ["SEED_DEFAULT_PASSWORD"] = "Demo@12345"
 os.environ["LOGIN_MAX_FAILURES"] = "5"
+# Background workers started by the app lifespan (live-simulator sync/backfill, insights, analytics, report workers) query the test DB while
+# fixtures TRUNCATE it => intermittent `DeadlockDetected` / "server closed the connection". Off by default for every test directory
+# (a directory conftest or a test can still override: setdefault). ALERTS_WORKERS / AGENTS_AUTOSTART are NOT touched here.
+for _k in ("INTEG_AUTOSTART", "INTEG_AUTOSYNC", "INTEG_BACKFILL", "DASHBOARD_INSIGHTS_BG", "REPORTS_WORKERS", "ANALYTICS_AUTOSTART"):
+    os.environ.setdefault(_k, "false")
 
 import pytest  # noqa: E402
 

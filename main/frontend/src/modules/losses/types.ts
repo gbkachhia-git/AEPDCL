@@ -24,7 +24,7 @@ export interface StageValidation { measured_kwh: number; estimated_kwh: number; 
 export interface LossSummary {
   data_class: string; scope: { kind: string; id: string; name: string }; window: WindowInfo; kpis: LossKpis;
   by_level: Record<string, { count: number; critical: number; warning: number; normal: number; unknown: number }>;
-  regions: Record<'zone' | 'circle' | 'division', RegionRow[]>;
+  regions: Record<'region' | 'zone' | 'circle' | 'division', RegionRow[]>;
   validation: { ptr_stage: StageValidation; line_stage: StageValidation; dt_stage: StageValidation; transformer_loss_data: Record<string, number> };
   billing: { month: string; rows: number; basis: string; ratio_mean: number | null };
   excluded: { id: string; level: string; reason: string }[]; warnings: string[];

@@ -264,10 +264,17 @@ class _Builder:
         vkr = max(min(pcu / sn_kva * 100.0, z * 0.95), 0.01)
         pfe = _f(at.get("pfe_kw"), 0.002 * sn_kva)
         i0 = _f(at.get("i0_pct"), 1.5)
+        # Off-load DT tap (master data, attrs.tap_pct = % of the LV no-load voltage; + raises the LV side — the simulator's convention).
+        # Modelled as a one-step LV-side changer whose step is |tap_pct|; without it every DT with a non-zero tap is off by that much.
+        tap_pct = _f(at.get("tap_pct"), 0.0) or 0.0
+        if abs(tap_pct) > 1e-9:
+            tap_kw = dict(tap_pos=1 if tap_pct > 0 else -1, tap_neutral=0, tap_min=-1, tap_max=1, tap_step_percent=abs(tap_pct), tap_side="lv")
+            self.assumptions.add("DT off-load tap positions (attrs.tap_pct) are applied on the LV side (+ raises LV voltage)")
+        else:
+            tap_kw = dict(tap_pos=0, tap_neutral=0, tap_min=0, tap_max=0, tap_step_percent=0.0)
         self.model.trafos.append(Trafo(id=a.asset_id, hv_bus=hb, lv_bus=lb, sn_mva=sn_kva / 1000.0, vn_hv_kv=hv, vn_lv_kv=lv, vk_percent=z,
-                                       vkr_percent=vkr, pfe_kw=pfe, i0_percent=i0, tap_pos=0, tap_neutral=0, tap_min=0, tap_max=0,
-                                       tap_step_percent=0.0, asset_id=a.asset_id, kind="distribution", in_service=act, feeder_id=a.feeder_id,
-                                       vector_group="Dyn"))
+                                       vkr_percent=vkr, pfe_kw=pfe, i0_percent=i0, **tap_kw, asset_id=a.asset_id, kind="distribution", in_service=act,
+                                       feeder_id=a.feeder_id, vector_group="Dyn"))
         self.reg("trafo", a.asset_id, a)
         # load: measured LT-side P/Q (net of rooftop PV in the simulator; rooftop PV is added back as a DER below)
         t = self.tel(a.asset_id) if self.opts.use_measured_loads else None

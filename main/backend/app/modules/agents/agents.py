@@ -365,7 +365,7 @@ class OutageManagementAgent(Agent):
             warnings.append("the control system's alternate-path data was unavailable — the plan could not be cross-checked against SCADA topology")
         txt = (f"{feeder_id}: {aff['dt_count']} DT(s) / {aff['customers']} consumer(s) without supply"
                + (f", out for {rec['duration_min']:.0f} min" if rec and rec.get("duration_min") is not None else "")
-               + (f"; plan of {len(steps)} switching step(s) restores {len(restored_dts)} of {len(dts)} DT(s) ({restored_pct:.0f}% of consumers)" + (f", predicted min voltage {fm.get('min_vm_pu')} pu, max loading {fm.get('max_loading_pct')}%" if fm else "")
+               + (f"; plan of {len(steps)} switching step(s) restores {len(restored_dts)} of {len(dts)} DT(s) ({restored_pct:.0f}% of consumers)" + (f", predicted min voltage {round(fm['min_vm_pu'], 3)} pu, max loading {round(fm['max_loading_pct'], 1)}%" if fm and fm.get('min_vm_pu') is not None and fm.get('max_loading_pct') is not None else "")
                   + (f"; {len(unrestored)} DT(s) beyond the faulted section ({', '.join(sorted(unrestored))}) cannot be back-fed and need repair" if unrestored and steps else "") if steps else "; NO restoration plan found"))
         if warnings:
             txt += ". WARNING: " + " | ".join(warnings)

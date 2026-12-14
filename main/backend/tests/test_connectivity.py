@@ -207,11 +207,27 @@ def test_hierarchy_tree_levels_counts_and_lazy_expansion(client, auth, net):
     c = top[0]["counts"]
     assert c["substations"] == 1 and c["feeders"] == 2 and c["power_transformers"] == 1
     assert c["distribution_transformers"] == 4 and c["smart_meters"] == 4 and c["consumers"] == 4
-    t = client.get(f"{API}/hierarchy/tree", headers=h, params={"depth": 6}).json()["nodes"][0]   # 6 levels below DISCOM reach the substation's children
-    assert [x["node_id"] for x in t["children"]] == ["Z1", "Z2"]
-    z1 = t["children"][0]
-    path = ["Z1-C1", "Z1-C1-D1", "Z1-C1-D1-S1", "SS01"]
-    node = z1
+    # 6 org levels now sit between DISCOM and the substation: depth=6 reaches the substation NODE, depth=7 lists its children
+    t6 = client.get(f"{API}/hierarchy/tree", headers=h, params={"depth": 6}).json()
+    assert t6["level_labels"]["region"] == "Region" and t6["level_labels"]["subdivision"] == "Sub-division"
+    node6 = t6["nodes"][0]
+    assert [x["type"] for x in [node6]] == ["discom"]
+    walk6 = ["R1", "Z1", "Z1-C1", "Z1-C1-D1", "Z1-C1-D1-S1", "SS01"]
+    types6 = ["region", "zone", "circle", "division", "subdivision", "substation"]
+    for nid, ty in zip(walk6, types6):
+        node6 = next(x for x in node6["children"] if x["node_id"] == nid)
+        assert node6["type"] == ty
+    assert node6["children"] is None and node6["child_count"] > 0 and node6["counts"]["feeders"] == 2   # reached, not expanded
+    t5 = client.get(f"{API}/hierarchy/tree", headers=h, params={"depth": 5}).json()["nodes"][0]
+    sub5 = t5
+    for nid in walk6[:5]:
+        sub5 = next(x for x in sub5["children"] if x["node_id"] == nid)
+    assert sub5["type"] == "subdivision" and sub5["children"] is None                          # depth 5 stops at the sub-division
+    t = client.get(f"{API}/hierarchy/tree", headers=h, params={"depth": 7}).json()["nodes"][0]   # 7 levels below DISCOM reach the substation's children
+    assert [x["node_id"] for x in t["children"]] == ["R1"]
+    assert [x["node_id"] for x in t["children"][0]["children"]] == ["Z1", "Z2"]
+    node = t["children"][0]
+    path = ["Z1", "Z1-C1", "Z1-C1-D1", "Z1-C1-D1-S1", "SS01"]
     for nid in path:
         node = next(x for x in node["children"] if x["node_id"] == nid)
     assert node["type"] == "substation" and node["counts"]["feeders"] == 2 and node["counts"]["distribution_transformers"] == 4

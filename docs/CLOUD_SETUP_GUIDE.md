@@ -71,6 +71,8 @@ sudo apt-get install -y git python3 nginx certbot python3-certbot-nginx
 ```
 
 ## 5. Install Docker (official method, Ubuntu)
+> **Check your OS first: `cat /etc/os-release`.** The block below is for **Ubuntu**. On **Debian** (for example a Google Cloud "Debian 13 trixie" image) the repository must be Docker's *Debian* one — replace `linux/ubuntu` with `linux/debian` in both URLs and use `$VERSION_CODENAME` (not `UBUNTU_CODENAME`). Using the Ubuntu URL on Debian fails with `404 … does not have a Release file`. On Debian also run `sudo apt-get install -y cloud-guest-utils` before growing a disk with `growpart`.
+
 ```bash
 sudo apt-get install -y ca-certificates curl
 sudo install -m 0755 -d /etc/apt/keyrings

@@ -211,7 +211,7 @@ def scope_predicates(unit_ids: set[int] | frozenset[int]) -> dict[str, str]:
         "maintenance_records": f"asset_id IN ({scoped_assets})",
         "asset_connections": f"from_asset_id IN ({scoped_assets})",
         "consumers": f"dt_id IN ({scoped_assets}) OR feeder_id IN ({scoped_assets})",
-        "outages": f"asset_id IN ({scoped_assets})",
+        "outages": f"root_asset_id IN ({scoped_assets})",  # outages carry the root asset in root_asset_id (there is no asset_id column)
         "outage_affected": f"asset_id IN ({scoped_assets})",
         "external_alarms": f"asset_id IN ({scoped_assets})",
         "external_events": f"asset_id IN ({scoped_assets})",

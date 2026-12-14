@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from .. import models as m
 from ..physics import profiles as pf
+from .catalog import DEFAULT_NETWORK_CONFIG
 
 SQRT3 = math.sqrt(3.0)
 
@@ -173,8 +174,8 @@ class Grid:
         g.switch_type = {a.asset_id: t for t in ("circuit_breaker", "isolator", "switch", "capacitor_bank") for a in by[t]}
         g.feeder_of_asset = {a.asset_id: a.feeder_id for a in assets if a.feeder_id}
         # reference location for solar geometry (mean of solar sites or centre)
-        g.site_lat = float(np.mean(g.sol_lat)) if len(g.sol_lat) else 23.0225
-        g.site_lon = float(np.mean([a.lon for a in solars])) if solars else 72.5714
+        g.site_lat = float(np.mean(g.sol_lat)) if len(g.sol_lat) else float(DEFAULT_NETWORK_CONFIG["centre_lat"])
+        g.site_lon = float(np.mean([a.lon for a in solars])) if solars else float(DEFAULT_NETWORK_CONFIG["centre_lon"])
         # per-DT fixed phase biases (voltage / current imbalance), deterministic
         rng = np.random.default_rng(12345)
         vb = rng.uniform(0.003, 0.012, size=(D, 1)) * rng.choice([-1, 1], size=(D, 3))

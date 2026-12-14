@@ -250,6 +250,10 @@ def test_executive_summary_investigates_correlates_and_prepares_report(net, sim,
     g = run["graph"]
     assert {"orchestrator", "grid_monitoring", "outage_management", "report_generation"} <= {n["id"] for n in g["nodes"]}
     assert ["orchestrator", "grid_monitoring"] in [[e["from"], e["to"]] for e in g["edges"]]
+    # UI audit B: the run's plan is the D6 plan, not the plan of the last embedded overload/outage sub-workflow
+    assert run["plan"] and any("executive" in str(x).lower() or "report" in str(x).lower() for x in run["plan"]), run["plan"]
+    assert not any("switching" in str(x).lower() and "restor" in str(x).lower() and len(run["plan"]) < 4 for x in run["plan"])
+    assert sum(1 for s in run["steps"] if s["title"] == "Sub-plan") >= 1
 
 
 def test_executive_summary_when_grid_is_healthy(net, sim, publisher, P, dbs):
@@ -306,3 +310,27 @@ def test_queued_run_can_be_cancelled_and_cancel_is_checked_between_steps(net, P,
     ctx = runner.RunContext(rid2, P("operator"), {})
     with pytest.raises(runner.RunCancelled):
         ctx.call("grid_monitoring", "telemetry.overloaded")
+
+
+def test_a_bare_question_about_a_named_transformer_is_routed_to_the_overload_workflow_not_a_grid_wide_scan():
+    """UI audit B: "Why is the top one so high? (DT-0169)" used to start a generic all-grid investigation."""
+    from app.modules.agents.workflows import route_objective
+
+    assert route_objective("Why is the top one so high? (DT-0169)")[0:2] == ("transformer_overload", {"asset_id": "DT-0169"})
+    assert route_objective("Why is the voltage low at DT-0169")[0] == "voltage_violation"
+    assert route_objective("Look into the situation")[0] == "investigate"
+
+
+def test_executive_summary_investigates_a_feeder_outage_once_even_when_the_oms_lists_nested_dt_outages(net, sim, publisher, P, dbs, monkeypatch):
+    """UI audit B: with a feeder outage plus the DT-level outages nested inside it the summary created one identical proposal per outage."""
+    from app.modules.outages import service as osvc
+
+    _outage_world(dbs)
+    osvc.create_outage(dbs, root_asset_id="DT-0003", kind="fault", source="SCADA", cause="nested DT outage", fault_type="supply_loss")
+    dbs.commit()
+    fake_restoration(monkeypatch)
+    run = service.start_run(dbs, P("operator"), workflow="executive_summary", wait=True, sim=sim.client())
+    assert run["status"] == "awaiting_approval", run.get("error")
+    outage_items = [i for i in run["result"]["investigated"] if i["issue"]["type"] == "outage"]
+    assert len(outage_items) == 1 and len(run["proposals"]) == 1, [p["title"] for p in run["proposals"]]
+    assert any(s["title"].startswith("Skipped DT-0003") for s in run["steps"]), "the skipped nested outage must be visible in the timeline"

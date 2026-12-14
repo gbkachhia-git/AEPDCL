@@ -10,7 +10,7 @@ category: reference
 ## 1. Main tables
 - **assets:** every network element (substation, power transformer, busbar, breaker, isolator, feeder, distribution transformer, switch, smart meter, capacitor bank, solar, battery). Key columns: asset_id, asset_type, name, org_unit_id, substation_id, feeder_id, voltage_kv, rated_kva, lat, lon, status, health_score.
 - **asset_connections:** electrical connectivity (from_asset_id, to_asset_id, connection_type, state, length_km, conductor data).
-- **org_units:** hierarchy DISCOM → zone → circle → division → subdivision.
+- **org_units:** hierarchy DISCOM → region → zone → circle → division → subdivision (MSEDCL structure; users may say "Zone 1" for the 1st zone by unit id or use names such as "Pune Zone").
 - **consumers:** consumer master with category, tariff, connected load and the DT, feeder and meter they connect to.
 - **telemetry:** time series of measurements per asset (one row per asset and timestamp). **telemetry_latest:** the most recent row per asset. **telemetry_hourly / telemetry_daily:** rollups with averages, maxima and energy deltas.
 - **alerts:** alarms with severity, category, state and the asset concerned. **outages:** interruptions with start, restoration and affected assets.

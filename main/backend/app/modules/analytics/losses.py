@@ -453,7 +453,7 @@ def kpis(b: LossBundle, node_id: str = "NETWORK") -> dict:
 
 
 def regions(b: LossBundle, level: str = "zone") -> list[dict]:
-    """Aggregate substation results to zone / circle / division (the RFP's "by region" loss report)."""
+    """Aggregate substation results to region / zone / circle / division (the RFP's "by region" loss report)."""
     groups: dict[str, dict] = {}
     for s in b.net.substations:
         if s not in b.analysis.nodes:
@@ -495,7 +495,7 @@ def regions(b: LossBundle, level: str = "zone") -> list[dict]:
 
 
 def subtree_root(b: LossBundle, scope: Optional[str]) -> tuple[EnergyNode, dict]:
-    """EnergyNode root for a scope string (network | zone:ID | circle:ID | division:ID | substation:ID | feeder:ID)."""
+    """EnergyNode root for a scope string (network | region:ID | zone:ID | circle:ID | division:ID | substation:ID | feeder:ID)."""
     sc = scope_assets(b.net, scope)
     if sc["kind"] == "network":
         return b.root, sc
@@ -519,7 +519,7 @@ def sankey_for(b: LossBundle, scope: Optional[str], depth: Optional[int] = None)
     if root.id not in b.analysis.nodes:  # synthetic zone/circle root
         ana = analyze_energy_balance(root, b.cfg)
     if depth is None:
-        depth = {"network": 1, "zone": 2, "circle": 2, "division": 2, "substation": 2, "feeder": 1}.get(sc["kind"], 1)
+        depth = {"network": 1, "region": 2, "zone": 2, "circle": 2, "division": 2, "substation": 2, "feeder": 1}.get(sc["kind"], 1)
     sk = build_sankey(root, ana, max_depth=depth)
     sk["scope"] = {"kind": sc["kind"], "id": sc["id"], "name": sc["name"]}
     sk["depth"] = depth

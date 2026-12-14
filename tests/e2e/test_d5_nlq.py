@@ -43,7 +43,8 @@ def test_d5_three_step_chain_keeps_context(analyst: Api, truth):
     r2 = _rows(q2)
     zone1 = {k for k, a in truth["feeders"].items() if str(a.get("org_unit", "")).startswith("Z1-")}
     assert {r["asset_id"] for r in r2} <= zone1, "every row must be a Zone 1 feeder"
-    assert all("Zone 1" in str(r["zone"]) for r in r2)
+    assert all(r["zone"] == "Pune Zone" for r in r2), "Zone 1 is Pune Zone in the MSEDCL-style hierarchy"
+    assert any("Zone 1 = Pune Zone" in str(c) for c in q2["changes"]), q2["changes"]
 
     q3 = analyst.pj("/nlq/ask", {"question": "Compare their loading with yesterday.", "session_id": sid})
     assert q3["status"] == "ok" and q3["row_count"] >= 1
@@ -55,6 +56,22 @@ def test_d5_three_step_chain_keeps_context(analyst: Api, truth):
     for r in r3:
         if r["loading_pct_yesterday"] is not None:
             assert abs(r["change"] - (r["loading_pct_now"] - r["loading_pct_yesterday"])) < 0.2
+
+
+def test_d5_chain_by_unit_name_and_region(analyst: Api, truth):
+    """Same chain with real unit names instead of the ordinal aliases, then a region filter and an honest not-found."""
+    q1 = analyst.pj("/nlq/ask", {"question": "Show the top 10 overloaded feeders and generate a bar chart"})
+    sid = q1["session_id"]
+    zone2 = {k for k, a in truth["feeders"].items() if str(a.get("org_unit", "")).startswith("Z2-")}
+    q2 = analyst.pj("/nlq/ask", {"question": "Filter only Baramati Zone", "session_id": sid})
+    assert q2["status"] == "ok" and q2["row_count"] >= 1 and {r["asset_id"] for r in _rows(q2)} <= zone2
+    assert all(r["zone"] == "Baramati Zone" for r in _rows(q2))
+    q3 = analyst.pj("/nlq/ask", {"question": "Compare their loading with yesterday.", "session_id": sid})
+    assert q3["status"] == "ok" and {"loading_pct_now", "loading_pct_yesterday"} <= {c["name"] for c in q3["columns"]}
+    reg = analyst.pj("/nlq/ask", {"question": "How many feeders are in Region 1?"})
+    assert reg["status"] == "ok" and reg["rows"][0][0] == 50
+    nf = analyst.pj("/nlq/ask", {"question": "How many feeders are in Zone 9?"})
+    assert nf["status"] == "clarify" and "zone 9" in nf["explanation"].lower() and "Pune Zone" in nf["explanation"] and not nf.get("rows")
 
 
 def test_d5_brief_examples_return_results(analyst: Api):

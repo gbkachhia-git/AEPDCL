@@ -21,7 +21,7 @@ Rules:
 - Current values come from telemetry_latest; history from telemetry (UTC timestamps) or the hourly/daily rollups. Join assets for names.
 - Energy used in a window = MAX(energy_kwh) - MIN(energy_kwh) of the cumulative register inside the window.
 - "Today"/"yesterday" are calendar days in time zone {tz}; the data clock is {anchor} (UTC) — use it instead of now() for relative periods.
-- Org filters: walk org_units.parent_id (zones are level 'zone'); assets.org_unit_id may be NULL for feeders — fall back to the substation's org_unit_id.
+- Org filters: walk org_units.parent_id (levels: discom > region > zone > circle > division > subdivision; level is a string; names like 'Pune Zone', and 'Zone 1' means the 1st zone by unit_id); assets.org_unit_id may be NULL for feeders — fall back to the substation's org_unit_id.
 - Add ORDER BY and a LIMIT (max 1000). Prefer readable aliases (asset_id, name, value columns).
 - Follow-up questions refine the PREVIOUS query: keep its meaning and apply the change.
 

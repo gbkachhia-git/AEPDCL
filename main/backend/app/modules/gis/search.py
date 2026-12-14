@@ -58,14 +58,25 @@ def search(db: Session, user: Principal, q: str, limit: int = 20, types: str | N
     items = [_asset_result(a, _rank(a, q)) for a in rows]
     # localities: org units by name → bbox of the assets underneath
     if len(items) < limit and not types:
-        for ou in db.scalars(select(OrgUnit).where(OrgUnit.name.ilike(f"%{q}%") | OrgUnit.unit_id.ilike(f"%{q}%")).order_by(OrgUnit.level, OrgUnit.unit_id).limit(5)):
+        from app.modules.assets.constants import ORG_LEVELS
+        from app.modules.assets.orgref import load_index
+
+        lvl_rank = case(*[(OrgUnit.level == lv, i) for i, lv in enumerate(ORG_LEVELS)], else_=99)
+        found_units = list(db.scalars(select(OrgUnit).where(OrgUnit.name.ilike(f"%{q}%") | OrgUnit.unit_id.ilike(f"%{q}%")).order_by(lvl_rank, OrgUnit.unit_id).limit(5)))
+        idx = load_index(db)
+        ref = idx.resolve(q)  # ordinal alias ("Zone 1", "Region 1") or a name without the level word
+        if ref.status == "found" and all(u.unit_id != ref.unit["unit_id"] for u in found_units):
+            extra = db.scalar(select(OrgUnit).where(OrgUnit.unit_id == ref.unit["unit_id"]))
+            if extra is not None:
+                found_units.insert(0, extra)
+        for ou in found_units[:6]:
             ids = descendant_unit_ids(db, ou.id)
             agg = db.execute(select(func.min(Asset.min_lon), func.min(Asset.min_lat), func.max(Asset.max_lon), func.max(Asset.max_lat), func.count())
                              .where(Asset.org_unit_id.in_(ids), Asset.deleted_at.is_(None), Asset.min_lon.isnot(None))).one()
             if agg[4]:
                 items.append({"kind": "org_unit", "id": ou.unit_id, "asset_id": None, "asset_type": ou.level, "name": ou.name, "feeder_id": None,
                               "substation_id": None, "lat": (agg[1] + agg[3]) / 2, "lon": (agg[0] + agg[2]) / 2, "bbox": [agg[0], agg[1], agg[2], agg[3]],
-                              "geometry_type": "area", "zoom": None, "rank": 6, "label": f"{ou.name} ({ou.level}) · {agg[4]} assets"})
+                              "geometry_type": "area", "zoom": None, "rank": 6, "label": f"{ou.name} ({idx.labels.get(ou.level, ou.level)}) · {agg[4]} assets"})
     # consumers (by id / name / meter) → fly to the consumer, select its meter/consumer asset
     if len(items) < limit and (not types or "consumer" in types):
         like = f"%{q}%"

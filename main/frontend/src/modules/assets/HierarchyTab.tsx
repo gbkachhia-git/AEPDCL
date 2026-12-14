@@ -4,11 +4,12 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useCallback, useEffect, useState } from 'react';
 import { ErrorState, LoadingState, StatusChip, assetTypeIcon, assetTypeLabel } from '@/components';
 import { api, errorMessage } from '@/lib/http';
+import { useLevelLabels, levelLabel } from '@/lib/orgLevels';
 import type { TreeNode } from './api';
 
 const COUNT_LABELS: [string, string][] = [['substations', 'substations'], ['feeders', 'feeders'], ['power_transformers', 'PTRs'], ['distribution_transformers', 'DTs'], ['smart_meters', 'meters'], ['der', 'DER'], ['consumers', 'consumers']];
 
-function Row({ node, depth, expanded, loading, onToggle, onSelect, selected }: { node: TreeNode; depth: number; expanded: boolean; loading: boolean; onToggle: () => void; onSelect: () => void; selected: boolean }) {
+function Row({ node, depth, expanded, loading, onToggle, onSelect, selected, labels }: { node: TreeNode; depth: number; expanded: boolean; loading: boolean; onToggle: () => void; onSelect: () => void; selected: boolean; labels: Record<string, string> }) {
   const Icon = assetTypeIcon(node.type);
   const expandable = node.child_count > 0;
   return (
@@ -28,6 +29,7 @@ function Row({ node, depth, expanded, loading, onToggle, onSelect, selected }: {
         {node.label}
       </Typography>
       {node.kind === 'asset' && node.status && node.status !== 'in_service' && <StatusChip level="nocomms" label={node.status.replace('_', ' ')} />}
+      {node.kind === 'org' && <Chip size="small" variant="outlined" label={levelLabel(node.type, labels)} sx={{ height: 18, fontSize: 11 }} />}
       {node.kind === 'org' && node.counts && <Typography variant="caption" color="text.secondary" className="mono" sx={{ display: { xs: 'none', md: 'block' } }}>{node.counts.substations ?? 0} SS · {node.counts.feeders ?? 0} fdr · {node.counts.distribution_transformers ?? 0} DT</Typography>}
     </Box>
   );
@@ -37,8 +39,9 @@ interface Props {
   onOpen: (id: string) => void;
 }
 
-/** DISCOM → Zone → Circle → Division → Subdivision → Substation → equipment → feeder → DT → meters, lazily loaded with rolled-up counts. */
+/** DISCOM → Region → Zone → Circle → Division → Sub-division → Substation → equipment → feeder → DT → meters, lazily loaded with rolled-up counts. */
 export function HierarchyTab({ onOpen }: Props) {
+  const labels = useLevelLabels();
   const [roots, setRoots] = useState<TreeNode[] | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -81,7 +84,7 @@ export function HierarchyTab({ onOpen }: Props) {
 
   const render = (n: TreeNode, depth: number): React.ReactNode => (
     <Box key={n.node_id}>
-      <Row node={n} depth={depth} expanded={!!open[n.node_id]} loading={!!loading[n.node_id]} selected={sel?.node_id === n.node_id} onToggle={() => toggle(n)} onSelect={() => setSel(n)} />
+      <Row labels={labels} node={n} depth={depth} expanded={!!open[n.node_id]} loading={!!loading[n.node_id]} selected={sel?.node_id === n.node_id} onToggle={() => toggle(n)} onSelect={() => setSel(n)} />
       {open[n.node_id] && (kids[n.node_id] ?? []).map((c) => render(c, depth + 1))}
     </Box>
   );
@@ -96,7 +99,7 @@ export function HierarchyTab({ onOpen }: Props) {
           {sel ? (
             <>
               <Box>
-                <Typography variant="overline" color="text.secondary">{sel.kind === 'org' ? sel.type : assetTypeLabel(sel.type)}</Typography>
+                <Typography variant="overline" color="text.secondary">{sel.kind === 'org' ? levelLabel(sel.type, labels) : assetTypeLabel(sel.type)}</Typography>
                 <Typography variant="h6">{sel.label}</Typography>
                 <Typography variant="caption" className="mono" color="text.secondary">{sel.node_id}</Typography>
               </Box>

@@ -13,8 +13,9 @@ from typing import Any
 
 TOP_UNITS = [
     {"unit_id": "DISCOM-01", "name": "Demo DISCOM", "level": "discom", "parent_unit_id": None},
-    {"unit_id": "Z1", "name": "Zone 1", "level": "zone", "parent_unit_id": "DISCOM-01"},
-    {"unit_id": "Z2", "name": "Zone 2", "level": "zone", "parent_unit_id": "DISCOM-01"},
+    {"unit_id": "R1", "name": "Region 1", "level": "region", "parent_unit_id": "DISCOM-01"},
+    {"unit_id": "Z1", "name": "Zone 1", "level": "zone", "parent_unit_id": "R1"},
+    {"unit_id": "Z2", "name": "Zone 2", "level": "zone", "parent_unit_id": "R1"},
     {"unit_id": "Z1-C1", "name": "Circle 1", "level": "circle", "parent_unit_id": "Z1"},
     {"unit_id": "Z1-C1-D1", "name": "Division 1", "level": "division", "parent_unit_id": "Z1-C1"},
     {"unit_id": "Z1-C1-D1-S1", "name": "Subdivision 1", "level": "subdivision", "parent_unit_id": "Z1-C1-D1"},

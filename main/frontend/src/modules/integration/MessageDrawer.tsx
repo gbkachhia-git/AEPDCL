@@ -42,6 +42,7 @@ export function MessageDrawer({ id, onClose }: { id: number; onClose: () => void
     } finally {
       setBusy(false);
       qc.invalidateQueries({ queryKey: ['/integration/messages'] });
+      qc.invalidateQueries({ queryKey: [`/integration/messages/${id}`] }); // refresh this open drawer too (it was showing the stale FAILED state)
       qc.invalidateQueries({ queryKey: ['/integration/overview'] });
     }
   };

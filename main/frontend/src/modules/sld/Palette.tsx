@@ -1,5 +1,7 @@
-import { Box, Paper, Tooltip, Typography } from '@mui/material';
-import type { DragEvent } from 'react';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ExtensionIcon from '@mui/icons-material/Extension';
+import { Box, IconButton, Paper, Tooltip, Typography } from '@mui/material';
+import { useState, type DragEvent } from 'react';
 import { TYPE_LABEL, FALLBACK_SIZE } from './patch';
 import { useSld } from './store';
 import { SldSymbol } from './symbols';
@@ -17,13 +19,27 @@ const GROUPS: { title: string; items: SldType[] }[] = [
 /** Drag-and-drop component palette. Dropping on the canvas creates the element (undoable); drop it on a link to see "Insert on link". */
 export function Palette() {
   const readOnly = useSld((s) => s.readOnly);
+  // laptop-width screens: start collapsed to a narrow rail so the diagram keeps its room (one click opens the palette)
+  const [open, setOpen] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1500);
   const start = (e: DragEvent, t: SldType) => {
     e.dataTransfer.setData(DND_MIME, t);
     e.dataTransfer.effectAllowed = 'move';
   };
+  if (!open) {
+    return (
+      <Paper variant="outlined" sx={{ p: 0.5, width: 40, flexShrink: 0, opacity: readOnly ? 0.5 : 1, textAlign: 'center' }} aria-label="Component palette (collapsed)">
+        <Tooltip title="Show component palette (drag components onto the diagram)">
+          <IconButton size="small" aria-label="Show component palette" onClick={() => setOpen(true)}><ExtensionIcon fontSize="small" /></IconButton>
+        </Tooltip>
+      </Paper>
+    );
+  }
   return (
     <Paper variant="outlined" sx={{ p: 1, width: 168, flexShrink: 0, overflowY: 'auto', opacity: readOnly ? 0.5 : 1 }} aria-label="Component palette">
-      <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.4 }}>Components</Typography>
+      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.4 }}>Components</Typography>
+        <Tooltip title="Hide palette"><IconButton size="small" aria-label="Hide component palette" onClick={() => setOpen(false)}><ChevronLeftIcon fontSize="small" /></IconButton></Tooltip>
+      </Box>
       {readOnly && <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1 }}>Read-only (needs sld:edit)</Typography>}
       {GROUPS.map((g) => (
         <Box key={g.title} sx={{ mb: 1 }}>

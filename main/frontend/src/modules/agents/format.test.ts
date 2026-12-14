@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Graph, Step } from './api';
-import { actionLabel, approvability, confidenceLevel, confidencePct, groupSteps, humanize, impactRows, layoutGraph, parsePlaybook, scheduleText } from './format';
+import { actionLabel, alternativeDetail, approvability, confidenceLevel, confidencePct, groupSteps, humanize, impactRows, layoutGraph, parsePlaybook, scheduleText } from './format';
 
 const step = (seq: number, parent: number | null, extra: Partial<Step> = {}): Step => ({ seq, parent_seq: parent, agent: 'orchestrator', tool: 't', kind: 'read', status: 'ok', ...extra });
 
@@ -76,12 +76,12 @@ describe('formatting helpers', () => {
   it('turns the impact object into labelled rows and skips empty / nested values', () => {
     const rows = impactRows({ loading_before_pct: 113.689, loading_after_pct: 94.2, restored_dts: ['DT-1', 'DT-2'], warnings: [], note: null, nested: { a: 1 } });
     expect(rows).toEqual([
-      ['Loading before PCT', '113.689'],
-      ['Loading after PCT', '94.2'],
+      ['Loading before (%)', '113.689'],
+      ['Loading after (%)', '94.2'],
       ['Restored dts', 'DT-1, DT-2'],
     ]);
     expect(impactRows(null)).toEqual([]);
-    expect(humanize('min_voltage_pu')).toBe('Min voltage PU');
+    expect(humanize('min_voltage_pu')).toBe('Min voltage (pu)');
   });
   it('describes schedules', () => {
     expect(scheduleText({ interval_min: 120 })).toBe('every 2 h');
@@ -115,5 +115,17 @@ describe('layoutGraph', () => {
     expect(p.height).toBeGreaterThan(0);
     const ys = p.nodes.filter((n) => n.type === 'agent').map((n) => n.y);
     expect(new Set(ys).size).toBe(2); // agents do not overlap
+  });
+});
+
+describe('alternativeDetail', () => {
+  it('prefers a description and never dumps raw JSON', () => {
+    expect(alternativeDetail({ type: 'capacity_upgrade', description: 'replace DT by 1000 kVA' })).toBe('replace DT by 1000 kVA');
+    const t = alternativeDetail({ switch: 'SW-TIE-001', feasible: true, min_vm_pu: 0.9511, restored_pct: 100 });
+    expect(t).toBe('restores 100 % of the affected load, predicted min voltage 0.951 pu');
+    expect(t).not.toContain('{');
+  });
+  it('falls back to a dash for an empty option', () => {
+    expect(alternativeDetail({ type: 'x' })).toBe('—');
   });
 });

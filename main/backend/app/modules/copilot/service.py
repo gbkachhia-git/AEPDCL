@@ -130,6 +130,10 @@ def _refine(ctx: ToolContext, last: dict[str, Any], refine: dict[str, Any]) -> T
     total = len(rows)
     notes: list[str] = []
     if refine.get("zone"):
+        za = {"zone": refine["zone"]}
+        if (bad := t_grid.resolve_zone_arg(ctx, za)) is not None:
+            return bad
+        refine = {**refine, "zone": za["zone"]}
         id_key = next((c["key"] for c in cols if c.get("link") == "asset"), None)
         ids = [r.get(id_key) for r in rows if id_key and r.get(id_key)]
         zm = t_grid.zone_map(ctx.db)
@@ -180,7 +184,7 @@ def answer(db, user: Principal, message: str, session_id: Optional[str] = None, 
     em("status", {"text": "Understanding the question…"})
     provider = get_provider()
     use_llm = bool(provider.available and ss.get_setting("copilot.llm_enabled", True) and str(ss.get_setting("ai.nlq_mode", "auto") or "auto") != "deterministic")
-    intent = intents.route(msg, state)
+    intent = intents.route(msg, state, orgs=_org_units(db))
     mode, res = "deterministic", None
     if use_llm and intent.name not in ("refuse_action", "help"):
         em("status", {"text": f"Asking {provider.model or provider.name} to plan tool calls…"})
@@ -194,6 +198,15 @@ def answer(db, user: Principal, message: str, session_id: Optional[str] = None, 
     am = _persist(db, ctx, sess, user, msg, intent, res, mode, provider, state, t0)
     em("done", am)
     return am
+
+
+def _org_units(db: Any) -> list[dict[str, Any]]:
+    """Org units for name/ordinal resolution in the intent router ("Zone 1", "Pune Zone", "in Baramati")."""
+    try:
+        return [{"id": r[0], "unit_id": r[1], "name": r[2], "level": r[3]} for r in db.execute(text("SELECT id, unit_id, name, level FROM org_units")).all()]
+    except Exception:  # noqa: BLE001 — routing must never fail because of the org tree
+        db.rollback()
+        return []
 
 
 def _dispatch(ctx: ToolContext, intent: intents.Intent, msg: str, state: dict[str, Any]) -> ToolResult:

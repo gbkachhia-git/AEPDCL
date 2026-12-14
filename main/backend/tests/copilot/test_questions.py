@@ -179,3 +179,33 @@ def test_named_asset_status(ask, net):
     assert "de-energised" in d["answer"].lower()
     u = ask("What is the loading of DT-9999?")
     assert u["status"] == "empty" and "could not find" in u["answer"].lower()  # never invents an unknown asset
+
+
+def test_daily_operations_report_request_generates_the_grid_performance_report(client, auth, ask, net):
+    """UI audit B: "Generate the daily operations report" used to be answered with 'Which report?'."""
+    m = ask("Generate the daily operations report")
+    assert m["intent"] == "report_generate" and m["status"] == "ok", m["answer"]
+    rc = card(m, "report")
+    assert "Grid Performance" in rc["title"] and [f["format"] for f in rc["files"]] == ["pdf"] and set(rc["other_formats"]) == {"xlsx", "csv"}
+    assert "24h" in m["answer"] or "24 h" in m["answer"]
+    for f in rc["files"]:
+        r = client.get("/api/v1" + f["url"], headers=auth["operator"])
+        assert r.status_code == 200 and r.content[:4] == b"%PDF"
+    # the same request in another format
+    x = ask("Generate the daily operations report as Excel")
+    xc = card(x, "report")
+    assert [f["format"] for f in xc["files"]] == ["xlsx"]
+    r = client.get("/api/v1" + xc["files"][0]["url"], headers=auth["operator"])
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+
+
+def test_misspelt_question_is_routed_like_the_correct_one(ask, net):
+    a = ask("Identify transformrs operating above 90% capcity")
+    b = ask("Identify transformers operating above 90% capacity")
+    assert a["intent"] == b["intent"] == "transformer_loading"
+    assert table_ids(a, "asset_id") == table_ids(b, "asset_id")
+
+
+def test_off_topic_question_is_not_answered_from_a_loosely_related_kb_passage(ask, net):
+    m = ask("What is the weather today?")
+    assert m["status"] in ("empty", "clarify") and not [c for c in m["cards"] if c["type"] == "citations"]

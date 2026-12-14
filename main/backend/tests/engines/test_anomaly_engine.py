@@ -141,3 +141,21 @@ def test_score_series_columns_and_constant_series_is_safe():
     assert np.isfinite(sc["z"]).all()
     rep = detect_anomalies(s, kind="generic")
     assert not rep.has_anomaly
+
+
+def test_short_window_weekend_evening_peak_is_not_flagged():
+    """Regression: with a 7-day window the weekend day-type bucket has < min_baseline_samples points per hour.
+    The baseline must then fall back to the hour-of-day bucket, not to the global median (which made every
+    normal Saturday/Sunday evening peak look like a critical anomaly)."""
+    end = pd.Timestamp("2026-12-13 16:00", tz="UTC")                       # a Sunday, 21:30 IST
+    idx = pd.date_range(end=end, periods=7 * 24, freq="1h")
+    h = idx.tz_convert(TZ).hour.values
+    rng = np.random.default_rng(5)
+    s = pd.Series((800 + 500 * np.exp(-0.5 * ((h - 19) / 2.2) ** 2)) * (1 + 0.015 * rng.uniform(-1, 1, len(idx))), index=idx)
+    rep = detect_anomalies(s, kind="consumption")
+    recent = [i for i in rep.intervals if pd.Timestamp(i.end) >= end - pd.Timedelta(hours=6) and i.severity in ("major", "critical")]
+    assert recent == []
+    s2 = s.copy()
+    s2.iloc[-3:] *= 2.6                                                      # a real surge is still caught
+    rep2 = detect_anomalies(s2, kind="consumption")
+    assert any(pd.Timestamp(i.end) >= end - pd.Timedelta(hours=6) for i in rep2.intervals)

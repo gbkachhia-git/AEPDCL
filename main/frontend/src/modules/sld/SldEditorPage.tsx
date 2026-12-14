@@ -254,10 +254,10 @@ function Editor({ id }: { id: number }) {
           >
             <Background gap={20} />
             <Controls showInteractive={false} />
-            <MiniMap pannable zoomable ariaLabel="Diagram overview" />
+            <MiniMap pannable zoomable ariaLabel="Diagram overview" style={{ width: 120, height: 80 }} />
           </ReactFlow>
         </Box>
-        <Box sx={{ width: { xs: 280, lg: 350 }, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+        <Box sx={{ width: { xs: 260, lg: 280, xl: 350 }, flexShrink: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <Tabs value={tab} onChange={(_, v) => { setTab(v); if (v === 'history') void s.loadHistory(); }} variant="fullWidth" sx={{ minHeight: 36, '& .MuiTab-root': { minHeight: 36, py: 0, fontSize: 12 } }}>
             <Tab value="live" label="Live" />
             <Tab value="props" label="Properties" />

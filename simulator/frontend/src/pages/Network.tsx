@@ -7,7 +7,7 @@ import { errMsg, get, post, put, type Rec } from '../api/client'
 import { usePermissions } from '../store/auth'
 import { NetworkMap } from '../components/NetworkMap'
 import { ConfirmDialog, EmptyState, ErrorBox, Loading, Mono, PageHeader, Section } from '../components/common'
-import { coerceLike, plannedAssetCount, validateNetworkConfig } from '../lib/netConfig'
+import { coerceLike, configFieldLabel, hierarchyTitle, mergeLabels, plannedAssetCount, validateNetworkConfig, type LevelLabels } from '../lib/netConfig'
 import { fmtInt, prettyKey } from '../lib/format'
 
 /* ------------------------------ hierarchy tree ------------------------------ */
@@ -18,13 +18,14 @@ function nodeId(n: Rec): string {
 
 const COUNT_KEYS = ['substation_count', 'power_transformers', 'feeders', 'distribution_transformers', 'meters', 'consumers']
 
-function TreeNode({ node, depth }: { node: Rec; depth: number }) {
+function TreeNode({ node, depth, labels }: { node: Rec; depth: number; labels: LevelLabels }) {
   // org units list their child units in `children` and the substations they own in `substations`
   const children: Rec[] = [...(Array.isArray(node.children) ? node.children : []), ...(Array.isArray(node.substations) ? node.substations : [])]
-  const [open, setOpen] = useState(depth < 2)
+  const [open, setOpen] = useState(depth < 3)
   const own = Object.fromEntries(COUNT_KEYS.filter((k) => typeof node[k] === 'number').map((k) => [k, node[k]]))
   const counts: Rec = { ...(node.counts && typeof node.counts === 'object' ? node.counts : {}), ...own }
   const level = node.level ?? node.asset_type ?? node.type
+  const levelText = node.level_label ?? (level ? labels[String(level)] ?? String(level).replace(/_/g, ' ') : '')
   return (
     <Box>
       <Box
@@ -43,14 +44,14 @@ function TreeNode({ node, depth }: { node: Rec; depth: number }) {
             <Mono>{nodeId(node)}</Mono>
           </Typography>
         )}
-        {level && <Chip size="small" variant="outlined" label={String(level).replace(/_/g, ' ')} sx={{ height: 20, fontSize: 11 }} />}
+        {level && <Chip size="small" variant="outlined" label={levelText} sx={{ height: 20, fontSize: 11 }} />}
         {Object.keys(counts).length > 0 &&
           Object.entries(counts).map(([k, v]) => (
             <Chip key={k} size="small" label={`${prettyKey(k)}: ${typeof v === 'number' ? fmtInt(v) : String(v)}`} sx={{ height: 20, fontSize: 11 }} />
           ))}
         {typeof node.count === 'number' && <Chip size="small" label={fmtInt(node.count)} sx={{ height: 20, fontSize: 11 }} />}
       </Box>
-      {open && children.map((c, i) => <TreeNode key={`${nodeId(c)}-${i}`} node={c} depth={depth + 1} />)}
+      {open && children.map((c, i) => <TreeNode key={`${nodeId(c)}-${i}`} node={c} depth={depth + 1} labels={labels} />)}
     </Box>
   )
 }
@@ -60,12 +61,13 @@ function Hierarchy() {
   if (q.isLoading) return <Loading />
   if (q.error) return <ErrorBox error={q.error} onRetry={() => q.refetch()} />
   const root = q.data
+  const labels = mergeLabels({ ...(root?.level_labels ?? {}) })
   const roots: Rec[] = Array.isArray(root) ? root : root?.children && !root.name && !root.asset_id ? root.children : root ? [root] : []
   if (!roots.length) return <EmptyState>No hierarchy — generate a network.</EmptyState>
   return (
-    <Section title="Network hierarchy (DISCOM → zone → circle → division → subdivision → substation)">
+    <Section title={`Network hierarchy (${hierarchyTitle(labels)})`}>
       {roots.map((r, i) => (
-        <TreeNode key={`${nodeId(r)}-${i}`} node={r} depth={0} />
+        <TreeNode key={`${nodeId(r)}-${i}`} node={r} depth={0} labels={labels} />
       ))}
     </Section>
   )
@@ -78,7 +80,7 @@ function setPath(obj: Rec, path: string[], value: any): Rec {
   return { ...obj, [path[0]]: setPath(obj[path[0]] ?? {}, path.slice(1), value) }
 }
 
-function Fields({ value, path, edit, errors, disabled, derived = [] }: { value: Rec; path: string[]; edit: (p: string[], v: any) => void; errors: Record<string, string>; disabled: boolean; derived?: string[] }) {
+function Fields({ value, path, edit, errors, disabled, derived = [], labels }: { value: Rec; path: string[]; edit: (p: string[], v: any) => void; errors: Record<string, string>; disabled: boolean; derived?: string[]; labels?: LevelLabels }) {
   return (
     <>
       {Object.entries(value).map(([k, v]) => {
@@ -96,7 +98,7 @@ function Fields({ value, path, edit, errors, disabled, derived = [] }: { value: 
                 </Typography>
               )}
               <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
-                <Fields value={v} path={p} edit={edit} errors={errors} disabled={disabled} derived={derived} />
+                <Fields value={v} path={p} edit={edit} errors={errors} disabled={disabled} derived={derived} labels={labels} />
               </Box>
             </Box>
           )
@@ -107,7 +109,7 @@ function Fields({ value, path, edit, errors, disabled, derived = [] }: { value: 
           <TextField
             key={p.join('.')}
             size="small"
-            label={prettyKey(k)}
+            label={(path.length === 0 && configFieldLabel(k, labels)) || prettyKey(k)}
             value={v ?? ''}
             type={isNum ? 'number' : 'text'}
             disabled={disabled || (path.length === 0 && derived.includes(k))}
@@ -130,6 +132,7 @@ function Configuration() {
   const q = { ...raw, data: (raw.data?.config ?? (raw.data && !raw.data.defaults ? raw.data : undefined)) as Rec | undefined }
   const defaults: Rec | undefined = raw.data?.defaults
   const counts: Rec | undefined = raw.data?.counts
+  const labels = mergeLabels(raw.data?.level_labels)
   const [draft, setDraft] = useState<Rec | null>(null)
   const [confirm, setConfirm] = useState(false)
   const [ack, setAck] = useState(false)
@@ -212,6 +215,7 @@ function Configuration() {
           value={draft}
           path={[]}
           derived={['consumers']}
+          labels={labels}
           edit={(p, v) => setDraft((d) => (p.length === 1 && p[0] === 'meters' ? { ...(d ?? {}), meters: v, consumers: v } : setPath(d ?? {}, p, v)))}
           errors={errors}
           disabled={!canConfigure}

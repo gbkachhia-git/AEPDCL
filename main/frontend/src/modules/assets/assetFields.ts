@@ -29,7 +29,7 @@ const f = (key: string, label: string, over: Partial<FieldSpec> = {}): FieldSpec
 export const COMMON_FIELDS: FieldSpec[] = [
   f('name', 'Name', { kind: 'text', required: true }),
   f('status', 'Status', { kind: 'select', options: STATUSES, required: true }),
-  f('org_unit', 'Org unit (subdivision)', { kind: 'select', help: 'Position in DISCOM → zone → circle → division → subdivision' }),
+  f('org_unit', 'Org unit (sub-division)', { kind: 'select', help: 'Position in DISCOM → region → zone → circle → division → sub-division' }),
   f('substation_id', 'Substation ID', { kind: 'text', help: 'asset_id of the supplying substation' }),
   f('feeder_id', 'Feeder ID', { kind: 'text', help: 'asset_id of the feeder it belongs to' }),
   f('parent_asset_id', 'Immediate upstream asset', { kind: 'text', help: 'asset_id; connectivity is managed separately in the Connectivity tab' }),

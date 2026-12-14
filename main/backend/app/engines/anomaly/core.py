@@ -170,10 +170,21 @@ def _baseline_stats(ref: pd.Series, keys_ref: pd.Series, cfg: AnomalyConfig, mas
     return med, mad, cnt, glob_med, glob_mad
 
 
-def _expected(idx: pd.DatetimeIndex, keys: pd.Series, med, mad, cnt, glob_med, cfg: AnomalyConfig) -> tuple[pd.Series, pd.Series]:
+def _expected(idx: pd.DatetimeIndex, keys: pd.Series, med, mad, cnt, glob_med, cfg: AnomalyConfig, hour_fb=None) -> tuple[pd.Series, pd.Series]:
+    """Expected value / scale per point. Bucket -> (hour-only bucket, when the day-type bucket is sparse) -> global median.
+
+    The hour-only step matters: with a short window the weekend day-type bucket holds < ``min_baseline_samples``
+    points per hour, and falling straight back to the global median makes every normal weekend evening peak look anomalous.
+    """
     ok = cnt[cnt >= cfg.min_baseline_samples].index
     m = keys.map(med.where(med.index.isin(ok)))
     s = keys.map((mad * MAD_SCALE).where(mad.index.isin(ok)))
+    if hour_fb is not None and m.isna().any():
+        hmed, hmad, hcnt = hour_fb
+        hok = hcnt[hcnt >= cfg.min_baseline_samples].index
+        hk = keys % 24
+        m = m.fillna(hk.map(hmed.where(hmed.index.isin(hok))))
+        s = s.fillna(hk.map((hmad * MAD_SCALE).where(hmad.index.isin(hok))))
     m = m.fillna(glob_med)
     return m, s
 
@@ -196,7 +207,11 @@ def score_series(series: pd.Series, config: Optional[AnomalyConfig] = None) -> p
     mask = ref_mask.copy()
     for _ in range(2):  # pass 2 excludes first-pass outliers from the baseline
         med, mad, cnt, gmed, gmad = _baseline_stats(s, keys, cfg, mask & ref_mask)
-        exp, sig = _expected(s.index, keys, med, mad, cnt, gmed, cfg)
+        hour_fb = None
+        if cfg.baseline == "hour_daytype":
+            hmed, hmad, hcnt, _, _ = _baseline_stats(s, keys % 24, cfg, mask & ref_mask)
+            hour_fb = (hmed, hmad, hcnt)
+        exp, sig = _expected(s.index, keys, med, mad, cnt, gmed, cfg, hour_fb)
         resid = s - exp
         r_ref = resid[ref_mask]
         gsig = MAD_SCALE * float(np.median(np.abs(r_ref - np.median(r_ref)))) or 1e-9

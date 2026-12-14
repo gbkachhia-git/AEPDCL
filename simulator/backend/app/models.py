@@ -62,7 +62,7 @@ class OrgUnit(Base):
     __tablename__ = "org_units"
     unit_id: Mapped[str] = mapped_column(String(40), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
-    level: Mapped[str] = mapped_column(String(20))  # discom|zone|circle|division|subdivision
+    level: Mapped[str] = mapped_column(String(20))  # discom|region|zone|circle|division|subdivision
     parent_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 

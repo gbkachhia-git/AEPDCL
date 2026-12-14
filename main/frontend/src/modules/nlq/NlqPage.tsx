@@ -34,6 +34,8 @@ function turnsFromMessages(msgs: SessionMessage[]): Turn[] {
   );
 }
 
+const ACTIVE_KEY = 'nlq.activeSession';
+
 export default function NlqPage() {
   const api = useApi();
   const qc = useQueryClient();
@@ -53,6 +55,30 @@ export default function NlqPage() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [turns.length, busy]);
+
+  // keep the open conversation across a page reload (the history itself is stored server-side)
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) return;
+    restored.current = true;
+    let saved: string | null = null;
+    try {
+      saved = window.sessionStorage.getItem(ACTIVE_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    if (saved) void openSession(saved, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      if (sid) window.sessionStorage.setItem(ACTIVE_KEY, sid);
+      else window.sessionStorage.removeItem(ACTIVE_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [sid]);
 
   const ask = useCallback(
     async (question: string, sessionId: string | null): Promise<string | null> => {
@@ -96,7 +122,7 @@ export default function NlqPage() {
     }
   };
 
-  const openSession = async (id: string) => {
+  const openSession = async (id: string, silent = false) => {
     setLoadingSession(true);
     setError(null);
     try {
@@ -104,7 +130,7 @@ export default function NlqPage() {
       setSid(s.id);
       setTurns(turnsFromMessages(s.messages));
     } catch (e) {
-      setError(errorMessage(e));
+      if (!silent) setError(errorMessage(e));  // a conversation deleted meanwhile simply starts a fresh chat
     } finally {
       setLoadingSession(false);
     }
